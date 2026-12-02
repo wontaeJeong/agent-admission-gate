@@ -1703,6 +1703,13 @@ tbody tr:hover {
   font-size: 12px;
   margin-bottom: 5px;
 }
+.device-registration .device-row > .toolbar {
+  flex: 0 1 auto;
+}
+.device-revoke {
+  padding: 16px 22px 22px;
+  border-bottom: 1px solid var(--color-line);
+}
 .verify-card {
   border: 1px solid var(--color-accent);
   padding: 18px;
