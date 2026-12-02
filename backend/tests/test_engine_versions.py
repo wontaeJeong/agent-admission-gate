@@ -96,3 +96,26 @@ def test_installed_cisco_version_uses_the_executable_environment(tmp_path):
     (metadata / "METADATA").write_text("Name: cisco-ai-mcp-scanner\nVersion: 4.8.2\n")
     assert scanners.cisco_version("mcp", str(link)) == "4.8.2"
     assert scanners.cisco_version("skill", str(link)) is None
+
+
+@pytest.mark.parametrize(
+    "descriptor",
+    [
+        {},
+        {"db": {}},
+        {"db": {"status": {}}},
+        {"db": {"error": "failed", "status": {"valid": True}}},
+        {"db": {"valid": False, "status": {"valid": True}}},
+    ],
+)
+def test_grype_requires_positive_uncontradicted_database_health(descriptor):
+    with pytest.raises(scanners.ScannerContractError):
+        scanners.normalize("grype", {"matches": [], "descriptor": descriptor})
+
+
+@pytest.mark.parametrize("built", ["2026-99-99T99:88:77Z", "2026-12-02T10:00:00", "unknown"])
+def test_invalid_grype_build_date_is_unreported(built):
+    fields = scanners.report_versions(
+        "grype", {"descriptor": {"db": {"status": {"valid": True, "built": built}}}}
+    )
+    assert fields["database_version"] is None

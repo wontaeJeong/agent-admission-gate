@@ -2,6 +2,7 @@ import json
 import re
 import shutil
 import time
+from datetime import datetime
 from importlib.metadata import distributions
 from pathlib import Path
 
@@ -14,11 +15,18 @@ class ScannerContractError(ValueError):
 
 
 def grype_db_status(payload):
-    db = payload.get("descriptor", {}).get("db", {})
+    descriptor = payload.get("descriptor")
+    db = descriptor.get("db") if isinstance(descriptor, dict) else None
     if not isinstance(db, dict):
         raise ScannerContractError("Invalid vulnerability database report")
     status = db.get("status", db)
-    if not isinstance(status, dict) or status.get("error") or status.get("valid", True) is not True:
+    if (
+        not isinstance(status, dict)
+        or status.get("valid") is not True
+        or status.get("error")
+        or db.get("error")
+        or db.get("valid", True) is not True
+    ):
         raise ScannerContractError("Vulnerability database is unavailable")
     return status
 
@@ -229,10 +237,13 @@ def report_versions(engine, payload):
         db = grype_db_status(payload)
         schema = reported_version(db.get("schemaVersion"))
         built = db.get("built")
-        if isinstance(built, str) and re.fullmatch(
-            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.+Z-]{9,35}", built
-        ):
-            database = f"{schema} / {built}" if schema else built
+        if isinstance(built, str) and len(built) <= 48:
+            try:
+                timestamp = datetime.fromisoformat(built)
+            except ValueError:
+                timestamp = None
+            if timestamp is not None and timestamp.tzinfo is not None:
+                database = f"{schema} / {built}" if schema else built
     return {"engine_version": reported_version(version), "database_version": database}
 
 
