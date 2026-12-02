@@ -10,7 +10,16 @@ def test_cache_hits_expire_from_engine_start(app, client, monkeypatch):
     now = 1000
     monkeypatch.setattr(service, "time", SimpleNamespace(time=lambda: now))
     app.state.settings.cache_seconds = 60
+    scan = service.builtin_scan
+
+    def timed_scan(files, root):
+        nonlocal now
+        now += 10
+        return scan(files, root)
+
+    monkeypatch.setattr(service, "builtin_scan", timed_scan)
     first = wait_job(client, upload(client))
+    assert first["completed_at"] == 1010
     for now in (1020, 1059):
         hit = wait_job(client, upload(client))
         assert hit["cached_from"] == first["id"]
