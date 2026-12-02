@@ -74,7 +74,10 @@ curl --silent --show-error --fail --get "$AAG_URL/api/admission" \
   --data-urlencode "source=$AAG_SOURCE" \
   --data-urlencode "content_hash=$AAG_CONTENT_HASH" \
   --data-urlencode "profile=full" |
-  jq -e '.status == "usable" and (.evidence_scan_id | type == "string" and length > 0)'
+  jq -es 'length == 1 and (.[0] |
+    .status == "usable" and
+    (.reasons == ["current_evidence"] or .reasons == ["review_approved"]) and
+    (.evidence_scan_id | type == "string" and test("^[0-9a-f]{32}$")))'
 ```
 
 | 상태 | 호출자의 처리 |
@@ -93,6 +96,8 @@ curl --silent --show-error --fail --get "$AAG_URL/api/admission" \
 
 판정에 사용한 정책 버전과 엔진 revision을 현행 설정과 비교하고, 필수 엔진 완료와 실제 검사 시각 기준 TTL을 확인합니다. 예외로 억제한 발견은 검사 당시 실제 적용한 규칙 중 범위가 같고 현재 유효한 규칙이 있어야 합니다. 사후에 만든 규칙이나 적용 이력이 없는 과거 억제 기록은 허용 근거가 되지 않습니다. 검토 승인에 의존하는 경우 원본 검사의 승인 결정, 독립 검토자 자격과 유효 판정도 일치해야 합니다.
 
+새 검사에는 소스와 프로필을 기준으로 실행해야 할 엔진별 횟수가 기록됩니다. 같은 종류의 Skill/MCP 파일이 여러 개면 각각 포함합니다. 조회 시 실제 실행 건수와 대조하며, Full은 저장된 SBOM과 Syft·Grant가 집계한 패키지 수도 확인합니다. 예상 실행 횟수가 기록되기 전의 검사와 그 캐시 사본은 엔진을 다시 실행해 새 근거를 만들어야 합니다.
+
 내장 엔진·Syft·Grype·Grant는 검사에 저장된 도구 버전을 확인합니다. Grype는 사용한 취약점 DB의 근거도 확인합니다. OSV와 Cisco 도구는 개별 버전을 보고하지 않을 수 있으므로 실제 실행 완료와 설정된 엔진 revision을 확인합니다. 운영자가 도구나 DB를 갱신하면 엔진 revision도 갱신해야 합니다.
 
 | 대표 사유(`reasons`) | 의미 |
@@ -102,4 +107,5 @@ curl --silent --show-error --fail --get "$AAG_URL/api/admission" \
 | `no_evidence`, `profile_mismatch` | 조회 범위에 일치하는 근거가 없거나 다른 프로필의 검사만 있습니다. |
 | `policy_changed`, `scanner_revision_changed`, `configuration_changed` | 현행 정책·엔진 revision·검사 구성이 달라졌습니다. |
 | `evidence_incomplete`, `evidence_expired`, `provenance_unknown` | 검사 범위·유효기간·원본 실행 시각 또는 캐시 출처를 확인해야 합니다. |
+| `reviewer_unverified` | 승인에 의존하는 검사에서 현재 독립 검토자 자격을 확인할 수 없습니다. SSO 사용 시 연결된 계정과 검토자 그룹도 확인합니다. |
 | `exception_invalid` | 억제된 발견을 현재 유효하게 허용하는 원래 적용 규칙이 없습니다. |
