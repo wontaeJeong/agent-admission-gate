@@ -65,7 +65,8 @@ def metadata(job):
         "scanner_revision": text_or_none(result.get("scanner_revision")),
         "engines": projected,
         "coverage_complete": job.status == "COMPLETED"
-        and not scan_recovery(job)["requires_rescan"],
+        and not scan_recovery(job)["requires_rescan"]
+        and not any(e.get("truncated") or e.get("skipped") for e in engines),
     }
 
 

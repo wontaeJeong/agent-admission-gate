@@ -2,6 +2,8 @@
 
 from typing import Literal, get_args
 
+from .policy import FINDING_SEVERITIES
+
 EngineName = Literal["builtin", "skill", "mcp", "syft", "grype", "grant", "osv", "llm"]
 ENGINE_NAMES = get_args(EngineName)
 TERMINAL_STATUSES = ("COMPLETED", "FAILED", "CANCELLED")
@@ -21,7 +23,13 @@ def _finding_evidence(findings):
         if not isinstance(finding, dict) or not isinstance(finding.get("severity"), str):
             complete = False
             continue
-        if not isinstance(finding.get("suppressed", False), bool) or not finding["severity"]:
+        fingerprint = finding.get("fingerprint")
+        if (
+            finding["severity"] not in FINDING_SEVERITIES
+            or not isinstance(fingerprint, str)
+            or not fingerprint.strip()
+            or not isinstance(finding.get("suppressed", False), bool)
+        ):
             complete = False
         if finding.get("suppressed") is not True and finding["severity"] in (
             "medium",

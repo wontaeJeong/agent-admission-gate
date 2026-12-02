@@ -11,6 +11,7 @@ from aag.auth import digest, issue_key
 from aag.config import Settings
 from aag.main import create_app
 from aag.models import Job, Review, Session, User
+from aag.policy import finding
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select, text
 
@@ -74,7 +75,7 @@ def workflow(request, tmp_path):
                     result={
                         "coverage_complete": True,
                         "engines": [{"name": "builtin", "status": "completed", "required": True}],
-                        "findings": [{"severity": "medium", "suppressed": False}],
+                        "findings": [finding("builtin", "rule", "medium", "Synthetic finding")],
                     },
                 )
                 s.add(j)

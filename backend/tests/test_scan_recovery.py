@@ -2,6 +2,7 @@
 
 from aag.auth import issue_key
 from aag.models import Job, Review
+from aag.policy import finding
 from aag.return_paths import normalize_return_to
 from test_review_claims import workflow as workflow
 
@@ -21,8 +22,9 @@ def session(actor):
 def test_scan_and_review_keep_risk_independent_from_coverage(workflow):
     app, client, call = workflow
     risks = [
-        {"severity": severity} for severity in ("high", "critical", "unknown", "medium", "low")
-    ] + [{"severity": "high", "suppressed": True}]
+        finding("builtin", "rule", severity, "Synthetic")
+        for severity in ("high", "critical", "unknown", "medium", "low", "info", "negligible")
+    ] + [finding("builtin", "rule", "high", "Suppressed") | {"suppressed": True}]
     failures = [engine(), engine("grype", "timeout", error="private diagnostic")]
     for engines, findings, failed in [
         (failures, [], [{"name": "grype", "status": "timeout"}]),
@@ -54,6 +56,11 @@ def test_scan_and_review_keep_risk_independent_from_coverage(workflow):
 def test_incomplete_evidence_cannot_be_approved(workflow):
     app, client, call = workflow
     for stored in (
+        result([engine()], [finding("builtin", "rule", "unexpected", "Synthetic")]),
+        result([engine()], [finding("builtin", "rule", "  ", "Synthetic")]),
+        result(
+            [engine()], [finding("builtin", "rule", "low", "Synthetic") | {"fingerprint": None}]
+        ),
         {"coverage_complete": True},
         result([]),
         result([engine(required=False)]),

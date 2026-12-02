@@ -7,6 +7,7 @@ from threading import Barrier
 import pytest
 from aag.db import record
 from aag.models import Audit, Job, Notification, Review, ReviewEvent, User
+from aag.policy import finding
 from sqlalchemy import select
 from test_review_claims import workflow as workflow
 
@@ -45,7 +46,7 @@ def prepare(workflow, status="changes_requested"):
                 result={
                     "coverage_complete": True,
                     "engines": [{"name": "builtin", "status": "completed", "required": True}],
-                    "findings": [{"severity": "medium", "suppressed": False}],
+                    "findings": [finding("builtin", "rule", "medium", "Synthetic finding")],
                 },
                 content_hash="b" * 64,
                 origin_job_id=old.id,

@@ -262,3 +262,15 @@ def test_api_scope_ceiling_and_no_domain_changes(history):  # noqa: F811
         assert s.get(Job, "new").effective_verdict == "REVIEW"
         assert s.get(Job, "new").result["findings"][0]["suppressed"] is True
         assert s.scalar(select(Review).where(Review.id == "review-new")).revision == 1
+
+
+@pytest.mark.parametrize("gap", [{"truncated": True}, {"skipped": ["file"]}])
+def test_optional_engine_observation_gap_makes_comparison_incomplete(gap):
+    before, after = job(), job("new")
+    for scan in (before, after):
+        scan.result["engines"].append({"name": "osv", "required": False, "status": "completed"})
+    after.result["engines"][1].update(gap)
+    compared = compare(before, after)
+    assert compared["baseline"]["coverage_complete"]
+    assert not compared["current"]["coverage_complete"]
+    assert not compared["comparability"]["coverage_complete"]
