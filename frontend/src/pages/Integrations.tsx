@@ -1,3 +1,4 @@
+import { DeviceRegistration } from "./DeviceRegistration";
 import { useAccountMutation } from "../accountMutations";
 import { useRef, useState, type FormEvent } from "react";
 import { useMemorySubmission } from "../useMemorySubmission";
@@ -666,41 +667,13 @@ export function Devices() {
         <section className="panel">
           {load.data?.length ? (
             load.data.map((c: any) => (
-              <div className="device-row" key={c.id}>
-                <div>
-                  <h3>{c.name}</h3>
-                  <code>{c.id}</code>
-                  <CopyButton value={c.id} />
-                </div>
-                <Badge value={c.active ? "active" : "disabled"} />
-                {c.active && (
-                  <button
-                    onClick={async () => {
-                      if (
-                        confirm(
-                          t(
-                            "도구 등록을 비활성화할까요?",
-                            "Disable this client registration?",
-                          ),
-                        )
-                      ) {
-                        try {
-                          await send(
-                            "/device-clients/" + c.id,
-                            undefined,
-                            "DELETE",
-                          );
-                          setRefresh((x) => x + 1);
-                        } catch (e) {
-                          setError((e as Error).message);
-                        }
-                      }
-                    }}
-                  >
-                    {t("비활성화", "Disable")}
-                  </button>
-                )}
-              </div>
+              <DeviceRegistration
+                key={c.id}
+                client={c}
+                refresh={() => setRefresh((x) => x + 1)}
+                onMessage={setMessage}
+                onError={setError}
+              />
             ))
           ) : (
             <Empty>

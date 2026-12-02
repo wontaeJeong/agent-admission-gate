@@ -1,15 +1,18 @@
 import asyncio
 import base64
 import hashlib
+import json
 import secrets
 import time
+from collections import defaultdict
 from urllib.parse import urlencode
 
 import httpx
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.orm import load_only
 
 from .auth import (
     Actor,
@@ -29,6 +32,7 @@ from .return_paths import normalize_return_to
 from .schemas import (
     DeviceAuthorize,
     DeviceDecision,
+    DeviceKeyRevocation,
     DevicePoll,
     KeyRequest,
     Login,
@@ -314,7 +318,8 @@ def create_key(data: KeyRequest, request: Request, a: Actor = Depends(actor)):
 @router.post("/api-keys/{key_id}/revoke")
 def revoke_key(key_id: str, data: Reason, request: Request, a: Actor = Depends(actor)):
     a.interactive()
-    with request.app.state.db.session.begin() as s:
+    db = request.app.state.db
+    with db.lifecycle_lock, db.session.begin() as s:
         key = s.get(APIKey, key_id)
         if not key or key.owner_id != a.id:
             raise HTTPException(404, "Key not found")
@@ -324,18 +329,76 @@ def revoke_key(key_id: str, data: Reason, request: Request, a: Actor = Depends(a
     return {"ok": True}
 
 
+def active_device_keys(now):
+    return (APIKey.revoked_at.is_(None), APIKey.expires_at > now)
+
+
+def key_preview(client_id, key_ids):
+    return digest(json.dumps([client_id, sorted(key_ids)], separators=(",", ":")))
+
+
 @router.get("/device-clients")
 def clients(request: Request, a: Actor = Depends(actor)):
     a.interactive()
     with request.app.state.db.session() as s:
+        active_ids = defaultdict(list)
+        for client_id, key_id in s.execute(
+            select(DeviceClient.id, APIKey.id)
+            .join(APIKey, APIKey.client_id == DeviceClient.id)
+            .where(DeviceClient.owner_id == a.id, *active_device_keys(time.time()))
+        ):
+            active_ids[client_id].append(key_id)
+
         return [
-            record(c)
-            for c in s.scalars(
-                select(DeviceClient)
+            {
+                **record(client),
+                "active_key_count": len(active_ids[client.id]),
+                "last_key_used_at": last_used,
+                "key_preview_token": key_preview(client.id, active_ids[client.id]),
+            }
+            for client, last_used in s.execute(
+                select(DeviceClient, func.max(APIKey.last_used_at))
+                .outerjoin(APIKey, APIKey.client_id == DeviceClient.id)
                 .where(DeviceClient.owner_id == a.id)
+                .group_by(DeviceClient.id)
                 .order_by(DeviceClient.created_at.desc())
             )
         ]
+
+
+@router.post("/device-clients/{client_id}/revoke-keys")
+def revoke_client_keys(
+    client_id: str, data: DeviceKeyRevocation, request: Request, a: Actor = Depends(actor)
+):
+    a.interactive()
+    db = request.app.state.db
+    with db.lifecycle_lock, db.session.begin() as s:
+        assert_actor_current(s, request, a)
+        client = s.get(DeviceClient, client_id)
+        if not client or client.owner_id != a.id:
+            raise HTTPException(404, "Client not found")
+        now = time.time()
+        keys = s.scalars(
+            select(APIKey)
+            .options(load_only(APIKey.id))
+            .where(APIKey.client_id == client_id, *active_device_keys(now))
+            .with_for_update()
+        ).all()
+        if not secrets.compare_digest(
+            data.preview_token, key_preview(client_id, [k.id for k in keys])
+        ):
+            raise HTTPException(
+                409,
+                {
+                    "code": "device_key_set_changed",
+                    "message": "Active keys changed; refresh before confirming",
+                },
+            )
+        for key in keys:
+            key.revoked_at = now
+            audit(s, a.id, "key.revoke", key.id, client_id=client_id, reason=data.reason)
+        audit(s, a.id, "device.revoke_keys", client_id, revoked_count=len(keys), reason=data.reason)
+    return {"revoked_count": len(keys)}
 
 
 @router.post("/device-clients", status_code=201)
@@ -355,7 +418,9 @@ def create_client(data: NameRequest, request: Request, a: Actor = Depends(actor)
 @router.delete("/device-clients/{client_id}")
 def disable_client(client_id: str, request: Request, a: Actor = Depends(actor)):
     a.interactive()
-    with request.app.state.db.session.begin() as s:
+    db = request.app.state.db
+    with db.lifecycle_lock, db.session.begin() as s:
+        assert_actor_current(s, request, a)
         client = s.get(DeviceClient, client_id)
         if not client or client.owner_id != a.id:
             raise HTTPException(404, "Client not found")
@@ -538,7 +603,9 @@ def poll_device(data: DevicePoll, request: Request):
                     if changed != 1:
                         error = "access_denied"
                     else:
-                        key, token = issue_key(s, user.id, "Device: " + client.name)
+                        key, token = issue_key(
+                            s, user.id, "Device: " + client.name, client_id=client.id
+                        )
                         return {
                             "access_token": token,
                             "token_type": "Bearer",

@@ -235,10 +235,11 @@ def issue_session(s, user, response, settings):
     )
 
 
-def issue_key(s, user_id, name, days=90, scopes=None):
+def issue_key(s, user_id, name, days=90, scopes=None, *, client_id=None):
     token = "aag_sk_" + secrets.token_urlsafe(32)
     key = APIKey(
         owner_id=user_id,
+        client_id=client_id,
         name=name,
         digest=digest(token),
         suffix=token[-4:],

@@ -62,6 +62,11 @@ class Reason(BaseModel):
     reason: str = Field(min_length=5, max_length=4000)
 
 
+class DeviceKeyRevocation(Reason):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    preview_token: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 class ReviewDecision(Reason):
     model_config = ConfigDict(extra="forbid")
     expected_revision: StrictInt | None = Field(default=None, ge=1)
