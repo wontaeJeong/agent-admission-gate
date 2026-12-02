@@ -149,7 +149,13 @@ export type Engine = EngineVersions & {
   error?: string;
   packages?: number;
 };
+export type ScanRecovery = {
+  requires_rescan: boolean;
+  risk_count: number;
+  failed_engines: { name: string; status: string }[];
+};
 export type Job = {
+  recovery?: ScanRecovery;
   id: string;
   owner_id: string;
   source: string;

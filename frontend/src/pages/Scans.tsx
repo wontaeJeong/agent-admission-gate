@@ -1,3 +1,4 @@
+import { RecoveryEvidence } from "./RecoveryEvidence";
 import { EngineVersionText } from "../EngineVersionText";
 import {
   findingEntries,
@@ -183,6 +184,25 @@ export function Jobs() {
           <option value="">{t("모든 판정", "All verdicts")}</option>
           {["ALLOW", "REVIEW", "BLOCK"].map((v) => (
             <option key={v}>{v}</option>
+          ))}
+        </select>
+        <select
+          aria-label={t("미완료 필수 엔진", "Incomplete required engine")}
+          value={params.get("failed_engine") || ""}
+          onChange={(e) => change("failed_engine", e.target.value)}
+        >
+          <option value="">{t("모든 엔진", "All engines")}</option>
+          {[
+            "builtin",
+            "skill",
+            "mcp",
+            "syft",
+            "grype",
+            "grant",
+            "osv",
+            "llm",
+          ].map((name) => (
+            <option key={name}>{name}</option>
           ))}
         </select>
         {params.get("mine") === "true" && (
@@ -1248,6 +1268,7 @@ export function JobDetail() {
 }
 export function Admission({ job }: { job: Job }) {
   const t = useText();
+  const { user } = useApp();
   return (
     <section
       className={
@@ -1262,7 +1283,8 @@ export function Admission({ job }: { job: Job }) {
         </div>
         <Badge
           value={
-            job.result.coverage_complete
+            job.result.coverage_complete === true &&
+            !job.recovery?.requires_rescan
               ? "coverage complete"
               : "coverage incomplete"
           }
@@ -1286,10 +1308,19 @@ export function Admission({ job }: { job: Job }) {
                     "Evidence of risk blocks admission.",
                   )
                 : t(
-                    "사람의 검토 또는 누락된 검사가 필요합니다.",
-                    "Human review or missing engine coverage is required.",
+                    "반입 전 검사 근거를 확인하세요.",
+                    "Check the scan evidence before admission.",
                   ))}
       </p>
+      <RecoveryEvidence
+        recovery={job.recovery}
+        sourceType={job.source_type}
+        rerun={
+          user.id === job.owner_id
+            ? `/new?from=${encodeURIComponent(job.id)}&mode=${job.source_type === "git" && snapshotCommit(job) ? "snapshot" : "latest"}`
+            : undefined
+        }
+      />
       <div className="admission-facts">
         <div>
           <small>{t("원래 판정", "Original verdict")}</small>
