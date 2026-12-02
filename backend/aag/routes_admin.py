@@ -359,7 +359,8 @@ def revoke(key_id: str, data: Reason, request: Request, a: Actor = Depends(actor
     reason = data.reason.strip()
     if len(reason) < 5:
         raise HTTPException(422, "Revocation reason must contain at least 5 characters")
-    with request.app.state.db.session.begin() as s:
+    db = request.app.state.db
+    with db.lifecycle_lock, db.session.begin() as s:
         key = s.get(APIKey, key_id)
         if not key:
             raise HTTPException(404, "Key not found")
