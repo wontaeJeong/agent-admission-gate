@@ -54,3 +54,19 @@ it("preserves history filters only for the history tab", () => {
     ),
   ).toBe("/jobs/j?tab=history");
 });
+
+it("preserves safe request evidence and recovery filters through sign-in", () => {
+  for (const path of [
+    "/admin?tab=allowlist&request=r-1",
+    "/jobs?scope=all&failed_engine=skill",
+  ])
+    expect(normalizeReturnTo(path)).toBe(path);
+  expect(normalizeReturnTo("/admin?tab=users&request=other")).toBe(
+    "/admin?tab=users",
+  );
+  expect(normalizeReturnTo("/admin?tab=allowlist&request=a&request=b")).toBe(
+    "/admin?tab=allowlist",
+  );
+  expect(normalizeReturnTo("/admin?request=bad%20id")).toBe("/admin");
+  expect(normalizeReturnTo("/jobs?failed_engine=unknown")).toBe("/jobs");
+});

@@ -2221,3 +2221,13 @@ tbody tr:hover {
     display: block;
   }
 }
+
+.finding-exception:not(:empty),
+.exception-decision {
+  margin-top: 16px;
+}
+.exception-decision {
+  padding-block: 16px;
+  border-top: 1px solid var(--color-line);
+  overflow-wrap: anywhere;
+}

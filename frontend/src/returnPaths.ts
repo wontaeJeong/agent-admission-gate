@@ -69,7 +69,26 @@ export function normalizeReturnTo(value: string | null | undefined): string {
       parsed.searchParams.get("tab") === "history";
     for (const [key, val] of parsed.searchParams) {
       if (
-        (route[1].includes(key) || (history && historyFilter(key, val))) &&
+        (route[1].includes(key) ||
+          (history && historyFilter(key, val)) ||
+          (path === "/admin" &&
+            key === "request" &&
+            parsed.searchParams.getAll("tab").length === 1 &&
+            parsed.searchParams.get("tab") === "allowlist" &&
+            parsed.searchParams.getAll("request").length === 1 &&
+            /^[A-Za-z0-9_-]{1,64}$/.test(val)) ||
+          (path === "/jobs" &&
+            key === "failed_engine" &&
+            [
+              "builtin",
+              "skill",
+              "mcp",
+              "syft",
+              "grype",
+              "grant",
+              "osv",
+              "llm",
+            ].includes(val))) &&
         val
       )
         query.append(key, val);

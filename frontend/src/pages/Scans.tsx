@@ -1,3 +1,4 @@
+import { FindingException } from "./FindingExceptions";
 import { displayJob } from "./scanDisplay";
 import { RecoveryEvidence } from "./RecoveryEvidence";
 import { EngineVersionText } from "../EngineVersionText";
@@ -1113,7 +1114,11 @@ export function JobDetail() {
               </>
             )}
             {tab === "findings" && (
-              <Findings findings={job.result.findings || []} urlSelection />
+              <Findings
+                job={job}
+                findings={job.result.findings || []}
+                urlSelection
+              />
             )}
             {tab === "comments" && (
               <Comments endpoint={`/scans/${id}/comments`} />
@@ -1375,9 +1380,11 @@ function selectedFindingLink(job: Job, params: URLSearchParams) {
     : undefined;
 }
 export function Findings({
+  job,
   findings,
   urlSelection = false,
 }: {
+  job?: Job;
   findings: Finding[];
   urlSelection?: boolean;
 }) {
@@ -1517,6 +1524,17 @@ export function Findings({
                 <summary>{t("발견 지문", "Fingerprint")}</summary>
                 <Code>{active.fingerprint}</Code>
               </details>
+              {job &&
+                /^[0-9a-f]{64}$/.test(job.content_hash || "") &&
+                /^[0-9a-f]{64}$/.test(active.fingerprint) && (
+                  <FindingException
+                    key={job.id + active.fingerprint + entry.occurrence}
+                    job={job}
+                    fingerprint={active.fingerprint}
+                    occurrence={entry.occurrence}
+                    suppressed={active.suppressed}
+                  />
+                )}
             </article>
           )}
         </div>
