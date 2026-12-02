@@ -538,3 +538,73 @@ test("focused comparison category survives a desktop and mobile resize", async (
     page.getByRole("table", { name: "Finding comparison" }),
   ).toContainText("src/example.py:9");
 });
+
+test("engine versions distinguish database applicability, missing records and changes", async ({
+  page,
+}) => {
+  await login(page);
+  const grype = {
+    name: "grype",
+    status: "completed",
+    required: true,
+    engine_version: "0.120.1",
+    database_version: "6 / 2026-11-02T12:00:00Z",
+    database_applicable: true,
+  };
+  const syft = {
+    ...grype,
+    name: "syft",
+    engine_version: "1.54.1",
+    database_applicable: false,
+    database_version: null,
+  };
+  const engines = [grype, syft, metadata("old").engines[0]];
+  await page.route("**/api/scans/current", (route) =>
+    route.fulfill({
+      json: {
+        ...metadata("current"),
+        owner_id: "synthetic",
+        result: { engines, findings: [] },
+      },
+    }),
+  );
+  await page.goto(provider.origin + "/jobs/current?tab=engines");
+  await expect(
+    page.getByRole("row").filter({ hasText: "grype" }),
+  ).toContainText(grype.database_version);
+  await expect(page.getByRole("row").filter({ hasText: "syft" })).toContainText(
+    "Not applicable",
+  );
+  await expect(
+    page.getByRole("row").filter({ hasText: "builtin" }),
+  ).toContainText("Unreported");
+  await capture(page, "versions-detail");
+  const data = evidence();
+  await page.route("**/api/scans/current/compare?*", (route) =>
+    route.fulfill({
+      json: {
+        ...data,
+        baseline: {
+          ...data.baseline,
+          engines: [
+            { ...grype, database_version: "6 / 2026-11-01T12:00:00Z" },
+            syft,
+          ],
+        },
+        current: { ...data.current, engines },
+        comparability: {
+          ...data.comparability,
+          version_changes: { grype: ["database_version"] },
+        },
+      },
+    }),
+  );
+  await open(page);
+  await expect(
+    page.getByRole("region", { name: "Comparison limitations" }),
+  ).toContainText("DB version changed");
+  await expect(page.getByText(/Not applicable/).first()).toBeVisible();
+  await capture(page, "versions-compare");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await capture(page, "versions-compare-mobile");
+});

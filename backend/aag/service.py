@@ -9,7 +9,7 @@ from pathlib import Path
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from . import llm
+from . import __version__, llm
 from .db import audit, record
 from .models import ExceptionRule, Job
 from .notifications import notify_terminal
@@ -277,6 +277,8 @@ class ScanService:
         engines = [
             {
                 "name": "builtin",
+                "engine_version": __version__,
+                "database_applicable": False,
                 "status": "completed"
                 if not coverage["skipped"] and not coverage["truncated"]
                 else "partial",
@@ -371,6 +373,7 @@ class ScanService:
                 engines.extend(
                     {
                         "name": n,
+                        "database_applicable": n == "grype",
                         "status": "skipped",
                         "required": True,
                         "error": "SBOM generation did not complete",
@@ -388,7 +391,12 @@ class ScanService:
                 findings.extend(found)
             if self.settings.llm_provider != "disabled":
                 start = time.time()
-                engine = {"name": "llm", "required": True, "started_at": start}
+                engine = {
+                    "name": "llm",
+                    "required": True,
+                    "started_at": start,
+                    "database_applicable": False,
+                }
                 try:
                     advice = await llm.judge(
                         self.settings,
@@ -419,6 +427,7 @@ class ScanService:
                 engines.append(
                     {
                         "name": "llm",
+                        "database_applicable": False,
                         "required": True,
                         "status": "unavailable",
                         "error": "Full profile requires a configured advisory model",

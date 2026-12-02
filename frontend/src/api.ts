@@ -131,7 +131,12 @@ export type Finding = {
   remediation: string;
   suppressed: boolean;
 };
-export type Engine = {
+export type EngineVersions = {
+  engine_version?: string | null;
+  database_version?: string | null;
+  database_applicable?: boolean | null;
+};
+export type Engine = EngineVersions & {
   name: string;
   status: string;
   required: boolean;
@@ -232,6 +237,7 @@ export type ComparisonMetadata = Pick<
     required: boolean | null;
     engine_version: string | null;
     database_version: string | null;
+    database_applicable?: boolean | null;
   }[];
 };
 export type ComparisonDTO = {
@@ -244,6 +250,7 @@ export type ComparisonDTO = {
     same_scanner_revision: boolean | null;
     coverage_complete: boolean;
     provenance_known: boolean;
+    version_changes?: Record<string, ("engine_version" | "database_version")[]>;
   };
   summary: Record<ComparisonClassification, number> | null;
   items: {
