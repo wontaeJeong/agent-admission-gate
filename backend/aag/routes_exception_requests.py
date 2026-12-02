@@ -11,6 +11,8 @@ from .auth import Actor, actor
 from .db import audit, record
 from .models import ExceptionRule, FindingExceptionRequest, Job, ScanExceptionApplication
 from .notifications import conflict_insert
+from .policy import FINDING_SEVERITIES, finding_fingerprint
+from .review_workflow import current_actor
 from .schemas import FindingExceptionDecision, FindingExceptionSubmission
 from .service import owned_job
 from .sources import validate_git_url
@@ -18,6 +20,32 @@ from .sources import validate_git_url
 router = APIRouter(prefix="/api")
 SHA256 = re.compile(r"[a-f0-9]{64}")
 TRACE_LIMIT = 100
+
+
+def valid_finding(item):
+    if not isinstance(item, dict) or not all(
+        isinstance(item.get(key), str) and item[key].strip()
+        for key in ("engine", "rule", "title", "action")
+    ):
+        return False
+    if not all(isinstance(item.get(key), str) for key in ("path", "evidence", "remediation")):
+        return False
+    if (
+        "line" not in item
+        or type(item.get("suppressed")) is not bool
+        or item.get("severity") not in FINDING_SEVERITIES
+    ):
+        return False
+    line = item["line"]
+    # The Skill adapter historically preserves decimal line numbers as strings.
+    if line is not None and not (
+        (type(line) is int and line > 0)
+        or (isinstance(line, str) and re.fullmatch(r"0*[1-9][0-9]*", line))
+    ):
+        return False
+    return item.get("fingerprint") == finding_fingerprint(
+        item["engine"], item["rule"], item["path"], line, item["title"]
+    )
 
 
 def evidence_digest(job, fingerprint, occurrence, settings):
@@ -47,18 +75,9 @@ def evidence_digest(job, fingerprint, occurrence, settings):
     matches = 0
     selected = None
     for item in findings:
-        if (
-            not isinstance(item, dict)
-            or not isinstance(item.get("fingerprint"), str)
-            or not SHA256.fullmatch(item["fingerprint"])
-        ):
+        if not valid_finding(item):
             raise conflict
         if item["fingerprint"] == fingerprint:
-            if not all(
-                isinstance(item.get(k), str) and item[k].strip()
-                for k in ("title", "engine", "rule", "severity")
-            ):
-                raise conflict
             if matches == occurrence:
                 selected = item
             matches += 1
@@ -93,12 +112,16 @@ def request_records(s, requests, a):
         ranked = links.subquery()
         for rule_id, scan_id in s.execute(
             select(ranked.c.exception_id, ranked.c.id)
-            .where(ranked.c.position <= TRACE_LIMIT)
+            .where(ranked.c.position <= TRACE_LIMIT + 1)
             .order_by(ranked.c.position)
         ):
             applied[rule_id].append(scan_id)
     return [
-        {**record(row, ("evidence_digest",)), "applied_scan_ids": applied[row.exception_id]}
+        {
+            **record(row, ("evidence_digest",)),
+            "applied_scan_ids": applied[row.exception_id][:TRACE_LIMIT],
+            "applied_truncated": len(applied[row.exception_id]) > TRACE_LIMIT,
+        }
         for row in rows
     ]
 
@@ -109,6 +132,7 @@ def submit(
 ):
     a.interactive()
     with request.app.state.db.session.begin() as s:
+        current_actor(s, a)
         job = owned_job(s, job_id, a)
         if job.owner_id != a.id:
             raise HTTPException(403, "Only the scan owner can request an exception")
@@ -136,19 +160,41 @@ def submit(
         if row is None:
             raise HTTPException(409, "A request for this finding is already pending")
         audit(s, a.id, "exception.request", row.id, origin_job_id=job.id)
-        return {**record(row, ("evidence_digest",)), "applied_scan_ids": []}
+        return {
+            **record(row, ("evidence_digest",)),
+            "applied_scan_ids": [],
+            "applied_truncated": False,
+        }
 
 
 @router.get("/scans/{job_id}/exception-requests")
-def scan_requests(job_id: str, request: Request, a: Actor = Depends(actor)):
+def scan_requests(
+    job_id: str,
+    request: Request,
+    fingerprint: str | None = Query(None, pattern=r"^[a-f0-9]{64}$"),
+    occurrence: int | None = Query(None, ge=0, le=2**31 - 1),
+    request_id: str | None = Query(None, pattern=r"^[A-Za-z0-9_-]{1,64}$"),
+    a: Actor = Depends(actor),
+):
     a.interactive()
+    if (fingerprint is None) != (occurrence is None):
+        raise HTTPException(422, "Provide both fingerprint and occurrence")
     with request.app.state.db.session() as s:
         owned_job(s, job_id, a)
+        query = select(FindingExceptionRequest).where(
+            FindingExceptionRequest.origin_job_id == job_id
+        )
+        if fingerprint is not None:
+            query = query.where(
+                FindingExceptionRequest.fingerprint == fingerprint,
+                FindingExceptionRequest.occurrence == occurrence,
+            )
+        if request_id is not None:
+            query = query.where(FindingExceptionRequest.id == request_id)
         rows = s.scalars(
-            select(FindingExceptionRequest)
-            .where(FindingExceptionRequest.origin_job_id == job_id)
-            .order_by(FindingExceptionRequest.created_at.desc(), FindingExceptionRequest.id.desc())
-            .limit(TRACE_LIMIT)
+            query.order_by(
+                FindingExceptionRequest.created_at.desc(), FindingExceptionRequest.id.desc()
+            ).limit(TRACE_LIMIT)
         )
         items = request_records(s, rows, a)
         origins = select(
@@ -175,6 +221,8 @@ def scan_requests(job_id: str, request: Request, a: Actor = Depends(actor)):
             .where(ScanExceptionApplication.job_id == job_id)
             .order_by(ExceptionRule.id)
         )
+        if fingerprint is not None:
+            links = links.where(ExceptionRule.fingerprint == fingerprint)
         return {"requests": items, "applied": s.execute(links).mappings().all()}
 
 
@@ -213,6 +261,8 @@ def decide(
 ):
     a.admin()
     with request.app.state.db.session.begin() as s:
+        if current_actor(s, a).role != "admin":
+            raise HTTPException(403, "Current administrator required")
         # Acquire the decision atomically, then validate the evidence and time while
         # holding the row. A validation failure rolls the transition back.
         row = s.scalar(
@@ -263,4 +313,8 @@ def decide(
         audit(
             s, a.id, "exception.decide", row.id, decision=row.status, exception_id=row.exception_id
         )
-        return {**record(row, ("evidence_digest",)), "applied_scan_ids": []}
+        return {
+            **record(row, ("evidence_digest",)),
+            "applied_scan_ids": [],
+            "applied_truncated": False,
+        }

@@ -105,3 +105,25 @@ def test_exception_request_return_target(target, expected):
     from aag.return_paths import normalize_return_to
 
     assert normalize_return_to(target) == expected
+
+
+def test_request_target_survives_only_for_specific_finding():
+    from aag.return_paths import normalize_return_to
+
+    fp = "b" * 64
+    context = "/jobs/j?tab=findings&finding=" + fp + "&occurrence=0"
+    assert normalize_return_to(context + "&request=old_1") == context + "&request=old_1"
+    for invalid in [
+        context.replace("tab=findings", "tab=history"),
+        context.replace(fp, "bad"),
+        context.replace("occurrence=0", "occurrence=-1"),
+        context + "&occurrence=1",
+        context + "&finding=" + fp,
+        context + "&request=first",
+        context + "&request=",
+        context + "&finding=",
+        context + "&tab=",
+        context + "&tab=findings",
+    ]:
+        assert "request=" not in normalize_return_to(invalid + "&request=old_1")
+    assert "request=" not in normalize_return_to(context + "&request=abc%2Fbad")

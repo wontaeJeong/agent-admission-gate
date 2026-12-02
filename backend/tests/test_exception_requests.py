@@ -10,7 +10,15 @@ import pytest
 from aag.auth import digest, issue_key
 from aag.config import Settings
 from aag.main import create_app
-from aag.models import Audit, ExceptionRule, Job, Session, User
+from aag.models import (
+    Audit,
+    ExceptionRule,
+    FindingExceptionRequest,
+    Job,
+    ScanExceptionApplication,
+    Session,
+    User,
+)
 from conftest import package, wait_job
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, inspect, select, text
@@ -358,3 +366,185 @@ def test_migration_preserves_existing_schema_without_fabricating_links(database)
             assert conn.scalar(text("SELECT count(*) FROM scan_exception_applications")) == 1
     finally:
         db.dispose()
+
+
+def test_selected_finding_filters_before_cap_and_exact_old_request(workflow):
+    db, call, scan = workflow
+    original = scan("other", content="process.env\nprocess.env")
+    path = endpoint(original)
+    fingerprint, unrelated = (f["fingerprint"] for f in original["result"]["findings"])
+    params = {"fingerprint": fingerprint, "occurrence": 0}
+    old = call("POST", path, "other", json=payload(original)).json()
+    call("POST", ADMIN + "/" + old["id"] + "/decision", json=APPROVE).raise_for_status()
+
+    def populate_history(count, fp, occurrence):
+        with db.session.begin() as session:
+            for offset in range(count):
+                session.add(
+                    FindingExceptionRequest(
+                        owner_id="other",
+                        origin_job_id=original["id"],
+                        fingerprint=fp,
+                        occurrence=occurrence,
+                        source="same.zip",
+                        content_hash=original["content_hash"],
+                        expires_at=time.time() + 3600,
+                        evidence_digest="c" * 64,
+                        status="rejected",
+                        created_at=old["created_at"] + offset + 1,
+                        reason="Historical request",
+                    )
+                )
+
+    populate_history(101, unrelated, 0)
+    populate_history(1, fingerprint, 1)
+    assert [r["id"] for r in call("GET", path, "other", params=params).json()["requests"]] == [
+        old["id"]
+    ]
+    populate_history(101, fingerprint, 0)
+    exact = {**params, "request_id": old["id"]}
+    assert [r["id"] for r in call("GET", path, "other", params=exact).json()["requests"]] == [
+        old["id"]
+    ]
+    assert old["id"] not in {
+        r["id"] for r in call("GET", path, "other", params=params).json()["requests"]
+    }
+    assert call("GET", path, "other", params={**exact, "occurrence": 1}).json()["requests"] == []
+    foreign = scan(content="process.env\nprocess.env")
+    assert call("GET", endpoint(foreign), "other", params=exact).status_code == 404
+    assert call("GET", endpoint(foreign), params=exact).json()["requests"] == []
+    assert (
+        call("GET", endpoint(foreign), params={"fingerprint": unrelated, "occurrence": 0}).json()[
+            "applied"
+        ]
+        == []
+    )
+    assert [
+        a["request_id"] for a in call("GET", endpoint(foreign), params=params).json()["applied"]
+    ] == [old["id"]]
+    for partial in [
+        {"fingerprint": fingerprint},
+        {"occurrence": 0},
+        {"fingerprint": "A" * 64, "occurrence": 0},
+    ]:
+        assert call("GET", path, "other", params=partial).status_code == 422
+
+
+def test_visible_application_limit_indicates_truncation_only_for_visible_scans(workflow):
+    db, call, scan = workflow
+    original = scan("other")
+    path = endpoint(original)
+    req = call("POST", path, "other", json=payload(original)).json()
+    rule = call("POST", ADMIN + "/" + req["id"] + "/decision", json=APPROVE).json()["exception_id"]
+    with db.session.begin() as session:
+        for i in range(101):
+            session.add(
+                Job(
+                    id=f"applied-{i}",
+                    owner_id="other" if i < 100 else "owner",
+                    source="same.zip",
+                    source_type="upload",
+                    profile="static",
+                    status="COMPLETED",
+                    created_at=i,
+                )
+            )
+        session.flush()
+        session.add_all(
+            ScanExceptionApplication(exception_id=rule, job_id=f"applied-{i}") for i in range(101)
+        )
+    visible = call("GET", path, "other").json()["requests"][0]
+    assert visible["applied_scan_ids"] == [f"applied-{i}" for i in reversed(range(100))]
+    assert visible["applied_truncated"] is False
+    staff = call("GET", ADMIN, params={"request_id": req["id"]}).json()["items"][0]
+    assert staff["applied_scan_ids"] == [f"applied-{i}" for i in reversed(range(1, 101))]
+    assert staff["applied_truncated"] is True
+
+
+def test_exception_refuses_inconsistent_canonical_identity_and_malformed_originals(workflow):
+    import hashlib
+    import json
+
+    from aag.policy import finding
+
+    db, call, scan = workflow
+    job = scan("other")
+    path = endpoint(job)
+    valid = finding("skill", "example", "medium", "Possible access", path="doc.md", line="7")
+    fingerprint = "f99642d8ad5f0eb84451931f53f8b58eaa588a69ccd515034c5e106bdc04902c"
+    assert valid["fingerprint"] == fingerprint
+    data = {**payload(job), "fingerprint": fingerprint, "occurrence": 1}
+
+    def store(rows):
+        with db.session.begin() as s:
+            s.get(Job, job["id"]).result = {"findings": rows}
+
+    store([valid, {**valid, "evidence": "second occurrence"}])
+    created = call("POST", path, "other", json=data)
+    assert created.status_code == 201
+    assert (
+        call("POST", ADMIN + "/" + created.json()["id"] + "/decision", json=APPROVE).status_code
+        == 200
+    )
+
+    for mismatch in [
+        {"title": "Substituted evidence"},
+        {"line": 7},
+        {"severity": "artificial"},
+        {"action": []},
+        {"evidence": {}},
+        {"remediation": False},
+        {"path": None},
+        {"line": True},
+        {"line": 0},
+        {"line": "NaN"},
+        {"suppressed": 1},
+    ]:
+        malformed = {**valid, **mismatch}
+        store([valid, malformed])
+        assert call("POST", path, "other", json=data).status_code == 409, mismatch
+    # Simulate a pre-fix pending request with an accurate snapshot digest of an
+    # invalid finding. Comparing the stored digest alone would allow approval.
+    malformed = {**valid, "title": "Wrong identity"}
+    store([malformed])
+    with db.session.begin() as s:
+        pending = FindingExceptionRequest(
+            owner_id="other",
+            origin_job_id=job["id"],
+            source=job["source"],
+            content_hash=job["content_hash"],
+            fingerprint=fingerprint,
+            occurrence=0,
+            reason="Before validation",
+            expires_at=time.time() + 3600,
+            evidence_digest=hashlib.sha256(
+                json.dumps(malformed, sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest(),
+        )
+        s.add(pending)
+        s.flush()
+        request_id = pending.id
+    assert call("POST", ADMIN + "/" + request_id + "/decision", json=APPROVE).status_code == 409
+    with db.session() as s:
+        assert s.get(FindingExceptionRequest, request_id).status == "pending"
+
+
+def test_admin_demotion_after_authentication_prevents_exception_decision(workflow, monkeypatch):
+    from aag import auth
+
+    db, call, scan = workflow
+    original = scan("other")
+    req = call("POST", endpoint(original), "other", json=payload(original)).json()
+    authenticate = auth.authenticate
+
+    def demote(*args, **kwargs):
+        actor = authenticate(*args, **kwargs)
+        with db.session.begin() as s:
+            s.get(User, actor.id).role = "user"
+        return actor
+
+    monkeypatch.setattr(auth, "authenticate", demote)
+    assert call("POST", ADMIN + "/" + req["id"] + "/decision", json=APPROVE).status_code == 403
+    with db.session() as s:
+        assert s.scalar(select(ExceptionRule)) is None
+        assert s.get(FindingExceptionRequest, req["id"]).status == "pending"
