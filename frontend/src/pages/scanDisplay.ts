@@ -1,65 +1,68 @@
-import type { Engine, Finding, Job } from "../api";
+import type { Job } from "../api";
 
-// Older reports can contain scalar or malformed array entries. Keep the source
-// untouched for the raw view and use only renderable values in React children.
-function rows<T extends Engine | Finding>(
-  input: unknown,
-  required: string[],
-  textFields: string[],
-  numberFields: string[],
-): T[] {
-  if (!Array.isArray(input)) return [];
-  return input.filter(
-    (row) =>
-      row &&
-      typeof row === "object" &&
-      required.every((key) => typeof row[key] === "string") &&
-      textFields.every(
-        (key) => row[key] == null || typeof row[key] === "string",
-      ) &&
-      numberFields.every(
-        (key) => row[key] == null || typeof row[key] === "number",
-      ),
-  );
+function records(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value)
+    ? value.filter(
+        (row) => row && typeof row === "object" && !Array.isArray(row),
+      )
+    : [];
 }
+
+const text = (value: unknown) => (typeof value === "string" ? value : "");
+const numeric = (value: unknown) =>
+  typeof value === "number" && Number.isFinite(value) ? value : undefined;
+
+function sourceLine(value: unknown) {
+  if (
+    typeof value === "string" &&
+    /^[1-9]\d*$/.test(value) &&
+    Number.isSafeInteger(Number(value))
+  )
+    return Number(value);
+  return numeric(value);
+}
+
+// A malformed optional field must not hide the rest of the evidence. Keep raw
+// JSON on the original job, and preserve occurrence order for finding links.
 export function displayJob(job: Job): Job {
   const result = job.result || {};
   return {
     ...job,
     result: {
       ...result,
-      findings: rows<Finding>(
-        result.findings,
-        ["fingerprint"],
-        [
-          "engine",
-          "rule",
-          "severity",
-          "title",
-          "path",
-          "evidence",
-          "remediation",
-          "action",
-        ],
-        ["line"],
-      ),
-      engines: rows<Engine>(
-        result.engines,
-        ["name", "status"],
-        ["engine_version", "database_version", "error"],
-        ["duration_ms", "started_at", "packages"],
-      ),
+      findings: records(result.findings).map((f) => ({
+        fingerprint: text(f.fingerprint),
+        engine: text(f.engine),
+        rule: text(f.rule),
+        severity: text(f.severity),
+        title: text(f.title),
+        path: text(f.path),
+        line: sourceLine(f.line),
+        action: text(f.action),
+        evidence: text(f.evidence),
+        remediation: text(f.remediation),
+        suppressed: f.suppressed === true,
+      })),
+      engines: records(result.engines).map((e) => ({
+        name: text(e.name),
+        status: text(e.status),
+        required: e.required === true,
+        started_at: numeric(e.started_at),
+        duration_ms: numeric(e.duration_ms),
+        packages: numeric(e.packages),
+        engine_version: text(e.engine_version),
+        database_version: text(e.database_version),
+        database_applicable:
+          typeof e.database_applicable === "boolean"
+            ? e.database_applicable
+            : null,
+        error: text(e.error),
+      })),
       limitations: Array.isArray(result.limitations)
         ? result.limitations.filter((value) => typeof value === "string")
         : [],
-      policy_version:
-        typeof result.policy_version === "string"
-          ? result.policy_version
-          : undefined,
-      scanner_revision:
-        typeof result.scanner_revision === "string"
-          ? result.scanner_revision
-          : undefined,
+      policy_version: text(result.policy_version),
+      scanner_revision: text(result.scanner_revision),
     },
   };
 }
