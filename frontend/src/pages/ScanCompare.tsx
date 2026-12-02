@@ -1,3 +1,4 @@
+import { EngineVersionText } from "../EngineVersionText";
 import { useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import {
@@ -206,6 +207,16 @@ function Comparison({ data }: { data: ComparisonDTO }) {
         "필수 엔진 범위가 불완전하거나 다릅니다.",
         "Engine coverage is incomplete or differs.",
       ),
+    ...Object.entries(c.version_changes || {}).flatMap(([name, fields]) =>
+      fields.map(
+        (field) =>
+          name +
+          " · " +
+          (field === "engine_version"
+            ? t("엔진 버전 변경", "Engine version changed")
+            : t("DB 버전 변경", "DB version changed")),
+      ),
+    ),
     !c.provenance_known &&
       t(
         "엔진 또는 취약점 DB 출처가 미보고입니다.",
@@ -356,10 +367,7 @@ function Comparison({ data }: { data: ComparisonDTO }) {
                             skipped: t("생략", "Skipped"),
                           } as Record<string, string>
                         )[e.status || ""] || t("미보고", "Unreported")}{" "}
-                        · {t("엔진 버전", "Engine version")}:{" "}
-                        {e.engine_version || t("미보고", "Unreported")} ·{" "}
-                        {t("DB 버전", "DB version")}:{" "}
-                        {e.database_version || t("미보고", "Unreported")}
+                        · <EngineVersionText engine={e} />
                       </small>
                     ))}
                   </td>

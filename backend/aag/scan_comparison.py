@@ -35,6 +35,9 @@ def metadata(job):
             "required": e.get("required") if isinstance(e.get("required"), bool) else None,
             "engine_version": text_or_none(e.get("engine_version")),
             "database_version": text_or_none(e.get("database_version")),
+            "database_applicable": e.get("database_applicable")
+            if isinstance(e.get("database_applicable"), bool)
+            else None,
         }
         for e in engines
         if isinstance(e, dict)
@@ -74,6 +77,25 @@ def metadata(job):
             and not any(e.get("truncated") or e.get("skipped") for e in engines)
         ),
     }
+
+
+def version_changes(old, new):
+    def by_engine(entries):
+        versions = defaultdict(lambda: defaultdict(set))
+        for entry in entries:
+            if entry["name"]:
+                for field in ("engine_version", "database_version"):
+                    versions[entry["name"]][field].add(entry[field])
+        return versions
+
+    before, after = by_engine(old), by_engine(new)
+    changes = {}
+    for name in sorted(before.keys() & after.keys()):
+        for field, left in before[name].items():
+            right = after[name][field]
+            if None not in left and None not in right and left != right:
+                changes.setdefault(name, []).append(field)
+    return changes
 
 
 def known_equal(a, b):
@@ -138,9 +160,11 @@ def compare_jobs(baseline, current, *, allow_unlinked=False) -> dict:
         "same_policy": known_equal(old["policy_version"], new["policy_version"]),
         "same_scanner_revision": known_equal(old["scanner_revision"], new["scanner_revision"]),
         "coverage_complete": old["coverage_complete"] and new["coverage_complete"] and same_engines,
+        "version_changes": version_changes(old["engines"], new["engines"]),
         "provenance_known": bool(old["engines"] and new["engines"])
         and all(
-            e["engine_version"] is not None and e["database_version"] is not None
+            e["engine_version"] is not None
+            and (e["database_applicable"] is False or e["database_version"] is not None)
             for e in old["engines"] + new["engines"]
         ),
     }

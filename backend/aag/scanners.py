@@ -1,6 +1,9 @@
 import json
+import re
 import shutil
 import time
+from importlib.metadata import distributions
+from pathlib import Path
 
 from .policy import finding
 from .sources import command
@@ -8,6 +11,16 @@ from .sources import command
 
 class ScannerContractError(ValueError):
     pass
+
+
+def grype_db_status(payload):
+    db = payload.get("descriptor", {}).get("db", {})
+    if not isinstance(db, dict):
+        raise ScannerContractError("Invalid vulnerability database report")
+    status = db.get("status", db)
+    if not isinstance(status, dict) or status.get("error") or status.get("valid", True) is not True:
+        raise ScannerContractError("Vulnerability database is unavailable")
+    return status
 
 
 def normalize(engine, payload):
@@ -47,8 +60,7 @@ def normalize(engine, payload):
     if engine == "grype":
         if not isinstance(payload.get("matches"), list):
             raise ScannerContractError("Missing vulnerability matches")
-        if payload.get("descriptor", {}).get("db", {}).get("error"):
-            raise ScannerContractError("Vulnerability database is unavailable")
+        grype_db_status(payload)
         for match in payload["matches"]:
             v, p = match["vulnerability"], match["artifact"]
             findings.append(
@@ -186,17 +198,57 @@ def normalize(engine, payload):
     return findings
 
 
+def reported_version(value):
+    if isinstance(value, str) and re.fullmatch(r"v?[0-9][0-9A-Za-z.+_-]{0,95}", value):
+        return value
+    return None
+
+
+def cisco_version(engine, executable):
+    # uv tool installs each scanner in its own environment. Read its metadata
+    # without importing the scanner or consulting the application environment.
+    package = {"mcp": "cisco-ai-mcp-scanner", "skill": "cisco-ai-skill-scanner"}[engine]
+    environment = Path(executable).resolve().parent.parent
+    if (environment / "pyvenv.cfg").is_file():
+        for dist in distributions(
+            name=package, path=list(environment.glob("lib/python*/site-packages"))
+        ):
+            return reported_version(dist.version)
+    return None
+
+
+def report_versions(engine, payload):
+    descriptor = payload.get("descriptor")
+    descriptor = descriptor if isinstance(descriptor, dict) else {}
+    if engine in {"syft", "grype"}:
+        version = descriptor.get("version")
+    else:
+        version = payload.get("version") if engine == "grant" else None
+    database = None
+    if engine == "grype":
+        db = grype_db_status(payload)
+        schema = reported_version(db.get("schemaVersion"))
+        built = db.get("built")
+        if isinstance(built, str) and re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.+Z-]{9,35}", built
+        ):
+            database = f"{schema} / {built}" if schema else built
+    return {"engine_version": reported_version(version), "database_version": database}
+
+
 async def external(engine, argv, work, settings, required=True):
     start = time.time()
     result = {
         "name": engine,
+        "database_applicable": engine in {"grype", "osv"},
         "status": "unavailable",
         "required": required,
         "started_at": start,
         "exit_code": None,
     }
     findings, payload = [], None
-    if not shutil.which(argv[0]):
+    executable = shutil.which(argv[0])
+    if not executable:
         result["error"] = f"{argv[0]} is not installed"
     else:
         try:
@@ -213,6 +265,9 @@ async def external(engine, argv, work, settings, required=True):
             findings = normalize(engine, payload)
             if code != 0 and not findings:
                 raise ScannerContractError("Nonzero exit without findings")
+            result.update(report_versions(engine, payload))
+            if engine in {"skill", "mcp"}:
+                result["engine_version"] = cisco_version(engine, executable)
             result["status"] = "completed"
             if engine == "syft":
                 result["packages"] = len(payload["artifacts"])
