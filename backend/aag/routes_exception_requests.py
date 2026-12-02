@@ -11,7 +11,7 @@ from .auth import Actor, actor
 from .db import audit, record
 from .models import ExceptionRule, FindingExceptionRequest, Job, ScanExceptionApplication
 from .notifications import conflict_insert
-from .policy import FINDING_SEVERITIES, finding_fingerprint
+from .policy import valid_finding
 from .review_workflow import current_actor
 from .schemas import FindingExceptionDecision, FindingExceptionSubmission
 from .service import owned_job
@@ -20,32 +20,6 @@ from .sources import validate_git_url
 router = APIRouter(prefix="/api")
 SHA256 = re.compile(r"[a-f0-9]{64}")
 TRACE_LIMIT = 100
-
-
-def valid_finding(item):
-    if not isinstance(item, dict) or not all(
-        isinstance(item.get(key), str) and item[key].strip()
-        for key in ("engine", "rule", "title", "action")
-    ):
-        return False
-    if not all(isinstance(item.get(key), str) for key in ("path", "evidence", "remediation")):
-        return False
-    if (
-        "line" not in item
-        or type(item.get("suppressed")) is not bool
-        or item.get("severity") not in FINDING_SEVERITIES
-    ):
-        return False
-    line = item["line"]
-    # The Skill adapter historically preserves decimal line numbers as strings.
-    if line is not None and not (
-        (type(line) is int and line > 0)
-        or (isinstance(line, str) and re.fullmatch(r"0*[1-9][0-9]*", line))
-    ):
-        return False
-    return item.get("fingerprint") == finding_fingerprint(
-        item["engine"], item["rule"], item["path"], line, item["title"]
-    )
 
 
 def evidence_digest(job, fingerprint, occurrence, settings):

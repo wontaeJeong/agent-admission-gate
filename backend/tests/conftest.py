@@ -1,4 +1,6 @@
 import io
+import os
+import uuid
 import zipfile
 
 import pytest
@@ -7,6 +9,7 @@ from aag.config import Settings
 from aag.main import create_app
 from aag.models import User
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
 
 
 @pytest.fixture
@@ -92,3 +95,23 @@ def wait_job(client, job_id, **kw):
             return j
         time.sleep(0.03)
     raise AssertionError("Job did not finish")
+
+
+@pytest.fixture(params=["sqlite", "postgresql"])
+def dialect_database(request, tmp_path):
+    if request.param == "sqlite":
+        yield "sqlite:///" + str(tmp_path / "test.db")
+        return
+    url = os.environ.get("AAG_TEST_POSTGRES_URL")
+    if not url:
+        pytest.skip("Set AAG_TEST_POSTGRES_URL to owned synthetic PostgreSQL")
+    schema = "aag_test_" + uuid.uuid4().hex
+    db = create_engine(url)
+    with db.begin() as conn:
+        conn.execute(text(f'CREATE SCHEMA "{schema}"'))
+    try:
+        yield url + ("&" if "?" in url else "?") + "options=-csearch_path%3D" + schema
+    finally:
+        with db.begin() as conn:
+            conn.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
+        db.dispose()

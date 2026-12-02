@@ -29,6 +29,20 @@ def owned_job(s, job_id, actor):
     return job
 
 
+def scan_cache_key(checksum, profile, settings):
+    config = [
+        checksum,
+        profile,
+        settings.policy_version,
+        settings.scanner_revision,
+        settings.llm_provider,
+        settings.llm_model,
+        settings.systemone_review_threshold,
+        settings.osv_enabled,
+    ]
+    return hashlib.sha256(json.dumps(config).encode()).hexdigest()
+
+
 class ScanService:
     def __init__(self, db, settings):
         self.db, self.settings = db, settings
@@ -191,17 +205,7 @@ class ScanService:
                         if not files:
                             raise SourceError("No files to scan")
                         checksum = await asyncio.to_thread(content_hash, files, root)
-                        config = [
-                            checksum,
-                            job.profile,
-                            self.settings.policy_version,
-                            self.settings.scanner_revision,
-                            self.settings.llm_provider,
-                            self.settings.llm_model,
-                            self.settings.systemone_review_threshold,
-                            self.settings.osv_enabled,
-                        ]
-                        cache_key = hashlib.sha256(json.dumps(config).encode()).hexdigest()
+                        cache_key = scan_cache_key(checksum, job.profile, self.settings)
                         with self.db.session.begin() as s:
                             row = s.get(Job, job_id)
                             row.content_hash, row.cache_key, row.resolved_commit = (
