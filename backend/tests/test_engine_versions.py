@@ -113,7 +113,9 @@ def test_grype_requires_positive_uncontradicted_database_health(descriptor):
         scanners.normalize("grype", {"matches": [], "descriptor": descriptor})
 
 
-@pytest.mark.parametrize("built", ["2026-99-99T99:88:77Z", "2026-12-02T10:00:00", "unknown"])
+@pytest.mark.parametrize(
+    "built", ["2026-99-99T99:88:77Z", "2026-12-02X10:00:00+00:00", "2026-12-02T10:00:00", "unknown"]
+)
 def test_invalid_grype_build_date_is_unreported(built):
     fields = scanners.report_versions(
         "grype", {"descriptor": {"db": {"status": {"valid": True, "built": built}}}}

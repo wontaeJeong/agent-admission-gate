@@ -237,7 +237,10 @@ def report_versions(engine, payload):
         db = grype_db_status(payload)
         schema = reported_version(db.get("schemaVersion"))
         built = db.get("built")
-        if isinstance(built, str) and len(built) <= 48:
+        if isinstance(built, str) and re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})",
+            built,
+        ):
             try:
                 timestamp = datetime.fromisoformat(built)
             except ValueError:
