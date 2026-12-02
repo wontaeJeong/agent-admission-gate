@@ -71,7 +71,11 @@ def workflow(request, tmp_path):
                     status="COMPLETED",
                     verdict="REVIEW",
                     effective_verdict="REVIEW",
-                    result={"coverage_complete": True},
+                    result={
+                        "coverage_complete": True,
+                        "engines": [{"name": "builtin", "status": "completed", "required": True}],
+                        "findings": [{"severity": "medium", "suppressed": False}],
+                    },
                 )
                 s.add(j)
                 s.flush()

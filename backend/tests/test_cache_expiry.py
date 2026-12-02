@@ -44,3 +44,14 @@ def test_cache_with_unknown_original_time_runs_engines(app, client, legacy_copy)
     fresh = wait_job(client, upload(client))
     assert fresh["cached_from"] is None
     assert fresh["result"]["engine_started_at"] > 0
+
+
+def test_cache_with_missing_engine_evidence_runs_a_new_scan(app, client):
+    first = wait_job(client, upload(client))
+    with app.state.db.session.begin() as session:
+        row = session.get(Job, first["id"])
+        row.result = {**row.result, "engines": []}
+    fresh = wait_job(client, upload(client))
+    assert fresh["cached_from"] is None
+    assert fresh["result"]["engines"][0]["name"] == "builtin"
+    assert not fresh["recovery"]["requires_rescan"]

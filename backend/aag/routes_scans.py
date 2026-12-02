@@ -18,7 +18,7 @@ from sqlalchemy.exc import IntegrityError
 
 from .auth import Actor, actor
 from .db import audit, record
-from .job_query import job_scope_filters, utc_window_start
+from .job_query import failed_engine_filter, job_scope_filters, utc_window_start
 from .models import Comment, Job, Review, ReviewEvent, User
 from .notifications import emit_notification
 from .review_query import review_queue_predicates
@@ -31,6 +31,7 @@ from .review_workflow import (
 )
 from .scan_comparison import compare_jobs
 from .scan_history import history_item, history_query
+from .scan_recovery import EngineName, scan_recovery
 from .scan_summary import build_scan_summary
 from .schemas import (
     CommentRequest,
@@ -115,6 +116,7 @@ def list_scans(
     q: str = Query("", max_length=200),
     status: str = "",
     verdict: str = "",
+    failed_engine: EngineName | None = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(25, ge=1, le=100),
     mine: bool = False,
@@ -145,9 +147,13 @@ def list_scans(
     if verdict:
         query = query.where(Job.effective_verdict == verdict)
     with request.app.state.db.session() as s:
+        if failed_engine:
+            query = query.where(failed_engine_filter(s.get_bind().dialect.name, failed_engine))
         total = s.scalar(select(func.count()).select_from(query.subquery()))
         rows = s.scalars(
-            query.order_by(Job.created_at.desc()).offset((page - 1) * page_size).limit(page_size)
+            query.order_by(Job.created_at.desc(), Job.id.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
         )
         return {
             "items": [record(j, ("result",)) for j in rows],
@@ -162,7 +168,7 @@ def get_scan(job_id: str, request: Request, a: Actor = Depends(actor)):
     a.scope("scan:read")
     with request.app.state.db.session() as s:
         job = owned_job(s, job_id, a)
-        payload = record(job)
+        payload = {**record(job), "recovery": scan_recovery(job)}
         if not a.key_id:
             query = select(Review).where(Review.job_id == job_id)
             if not a.staff:
@@ -448,19 +454,26 @@ def reviews(
     a.interactive()
     if tab == "actionable":
         a.review()
-    query = select(Review).where(*review_queue_predicates(a, tab, stage, assignee))
+    query = (
+        select(Review, Job)
+        .join(Job, Review.job_id == Job.id)
+        .where(*review_queue_predicates(a, tab, stage, assignee))
+    )
     if q:
-        query = query.where(
-            Review.job_id.in_(select(Job.id).where(Job.source.contains(q, autoescape=True)))
-        )
+        query = query.where(Job.source.contains(q, autoescape=True))
     if status:
         query = query.where(Review.status == status)
     with request.app.state.db.session() as s:
         total = s.scalar(select(func.count()).select_from(query.subquery()))
         return {
             "items": [
-                {**review_dto(s, r, a), "source": s.get(Job, r.job_id).source}
-                for r in s.scalars(
+                {
+                    **review_dto(s, r, a),
+                    "source": job.source,
+                    "source_type": job.source_type,
+                    "recovery": scan_recovery(job),
+                }
+                for r, job in s.execute(
                     query.order_by(
                         Review.created_at.asc() if sort == "oldest" else Review.created_at.desc(),
                         Review.id,
@@ -478,7 +491,8 @@ def review_detail(review_id: str, request: Request, a: Actor = Depends(actor)):
     a.interactive()
     with request.app.state.db.session() as s:
         r = visible_review(s, a, review_id)
-        return {**review_dto(s, r, a), "job": record(s.get(Job, r.job_id))}
+        job = s.get(Job, r.job_id)
+        return {**review_dto(s, r, a), "job": {**record(job), "recovery": scan_recovery(job)}}
 
 
 @router.post("/reviews/{review_id}/decision")

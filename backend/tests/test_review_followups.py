@@ -42,7 +42,11 @@ def prepare(workflow, status="changes_requested"):
                 status="COMPLETED",
                 verdict="REVIEW",
                 effective_verdict="REVIEW",
-                result={"coverage_complete": True},
+                result={
+                    "coverage_complete": True,
+                    "engines": [{"name": "builtin", "status": "completed", "required": True}],
+                    "findings": [{"severity": "medium", "suppressed": False}],
+                },
                 content_hash="b" * 64,
                 origin_job_id=old.id,
                 lineage_root_id=old.id,

@@ -17,6 +17,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from .models import SavedView, User
+from .scan_recovery import ENGINE_NAMES
 
 Resource = Literal["jobs", "reviews"]
 
@@ -69,7 +70,7 @@ class ViewDelete(BaseModel):
 
 def validate_filters(resource, filters):
     allowed = (
-        {"version", "scope", "days", "status", "verdict", "q", "mine"}
+        {"version", "scope", "days", "status", "verdict", "q", "mine", "failed_engine"}
         if resource == "jobs"
         else {"version", "tab", "status", "stage", "assignee", "q", "sort"}
     )
@@ -81,6 +82,7 @@ def validate_filters(resource, filters):
             "status": {"PENDING", "RUNNING", "COMPLETED", "FAILED", "CANCELLED"},
             "verdict": {"ALLOW", "REVIEW", "BLOCK"},
             "mine": {"true", "false"},
+            "failed_engine": ENGINE_NAMES,
         }
         if resource == "jobs"
         else {
