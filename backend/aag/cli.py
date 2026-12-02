@@ -53,7 +53,7 @@ def submit_with_key(post, key):
     key = key if key is not None else uuid.uuid4().hex
     if not re.fullmatch(r"[A-Za-z0-9._~-]{1,128}", key):
         raise typer.BadParameter("Invalid idempotency key")
-    for _ in range(2):
+    for attempt in range(2):
         try:
             response = post({"Idempotency-Key": key})
             if response.is_server_error:
@@ -65,6 +65,10 @@ def submit_with_key(post, key):
                     "status"
                 ) in ("PENDING", "RUNNING", "COMPLETED", "FAILED", "CANCELLED"):
                     return response
+        except httpx.HTTPStatusError:
+            if attempt == 0:
+                raise
+            break
         except (httpx.TransportError, ValueError):
             continue
     typer.echo(f"Submission unconfirmed. Retry with --idempotency-key {key}", err=True)

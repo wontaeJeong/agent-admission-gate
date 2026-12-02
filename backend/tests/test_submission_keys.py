@@ -140,3 +140,23 @@ def test_cli_unconfirmed_gateway_response_prints_retry_key(monkeypatch):
     )
     assert result.exit_code == 1
     assert "--idempotency-key recover-me" in result.output
+
+
+def test_cli_shows_original_key_if_recovery_request_is_rejected(monkeypatch):
+    keys = []
+
+    def handle(request):
+        keys.append(request.headers["Idempotency-Key"])
+        if len(keys) == 1:
+            raise httpx.ReadError("receipt lost", request=request)
+        return httpx.Response(429)
+
+    monkeypatch.setattr(
+        cli,
+        "client",
+        lambda: httpx.Client(base_url="http://test", transport=httpx.MockTransport(handle)),
+    )
+    result = CliRunner().invoke(cli.app, ["scan", "https://github.com/example/repo.git"])
+    assert result.exit_code == 1
+    assert keys[0] == keys[1]
+    assert "--idempotency-key " + keys[0] in result.output
