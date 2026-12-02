@@ -3,6 +3,8 @@
 import re
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit
 
+from .scan_recovery import ENGINE_NAMES
+
 _ROUTES = (
     (r"/", {"scope", "days", "tab"}),
     (r"/jobs", {"scope", "mine", "days", "status", "verdict", "q", "page", "profile", "ref"}),
@@ -45,7 +47,9 @@ def normalize_return_to(value: str | None) -> str:
                     [
                         (k, v)
                         for k, v in pairs
-                        if k in allowed or (history and _history_filter(k, v))
+                        if k in allowed
+                        or (history and _history_filter(k, v))
+                        or (parsed.path == "/jobs" and k == "failed_engine" and v in ENGINE_NAMES)
                     ]
                 )
                 target = parsed.path + ("?" + query if query else "")

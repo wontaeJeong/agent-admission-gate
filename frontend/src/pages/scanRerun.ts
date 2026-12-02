@@ -10,6 +10,6 @@ export function rerunFields(job?: Job) {
     url: job?.source_type === "git" ? job.source : "",
     ref: job?.ref || "",
     profile: job?.profile || "static",
-    force: false,
+    force: job?.recovery?.requires_rescan === true,
   };
 }

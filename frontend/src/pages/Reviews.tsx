@@ -1,3 +1,5 @@
+import { displayJob } from "./scanDisplay";
+import { RecoveryEvidence } from "./RecoveryEvidence";
 import {
   SavedViews,
   ListLink,
@@ -215,7 +217,13 @@ export function Reviews() {
                               {r.source}
                             </ListLink>
                           </td>
-                          <td>{r.reason}</td>
+                          <td>
+                            {r.reason}
+                            <RecoveryEvidence
+                              recovery={r.recovery}
+                              sourceType={r.source_type}
+                            />
+                          </td>
                           <td>
                             <Badge value={r.status} />
                           </td>
@@ -271,9 +279,13 @@ export function ReviewDetail() {
     { user, reconcileSession } = useApp(),
     t = useText(),
     r = load.data;
+  const job = r?.job && displayJob(r.job);
   const readVerified =
     rejectedRevision === null ||
     (!!r && !load.error && r.revision > rejectedRevision);
+  const coverageComplete =
+    r?.job?.result?.coverage_complete === true &&
+    !r?.job?.recovery?.requires_rescan;
   const canDecide =
     !denied &&
     !uncertain &&
@@ -400,8 +412,8 @@ export function ReviewDetail() {
               onChanged={() => setRefresh((x) => x + 1)}
               readVerified={!load.error || load.retryable}
             />
-            <Admission job={r.job} />
-            <Findings findings={r.job.result.findings || []} />
+            <Admission job={job} />
+            <Findings findings={job.result.findings || []} />
             <DraftRecovery
               draft={draft}
               latest={r.decision_reason || r.reason}
@@ -446,15 +458,12 @@ export function ReviewDetail() {
                         }
                       >
                         <option value="rejected">{t("반려", "Reject")}</option>
-                        <option
-                          value="approved"
-                          disabled={!r.job.result.coverage_complete}
-                        >
+                        <option value="approved" disabled={!coverageComplete}>
                           {t("승인", "Approve")}
                         </option>
                       </select>
                     </label>
-                    {!r.job.result.coverage_complete && (
+                    {!coverageComplete && (
                       <p className="muted">
                         {t(
                           "필수 검사가 완료되어야 승인할 수 있습니다.",

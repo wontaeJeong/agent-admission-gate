@@ -2,6 +2,9 @@ import hashlib
 import json
 import re
 
+LOW_RISK_SEVERITIES = ("low", "negligible", "info")
+FINDING_SEVERITIES = ("critical", "high", "medium", "unknown", *LOW_RISK_SEVERITIES)
+
 RULES = [
     (
         "prompt.override",
@@ -135,6 +138,6 @@ def decide(findings, engines):
         return "BLOCK"
     if any(e["required"] and e["status"] != "completed" for e in engines):
         return "REVIEW"
-    if any(f["severity"] in {"medium", "unknown"} for f in active):
+    if any(f["severity"] not in LOW_RISK_SEVERITIES for f in active):
         return "REVIEW"
     return "ALLOW"

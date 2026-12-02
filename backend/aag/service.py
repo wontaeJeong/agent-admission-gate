@@ -14,12 +14,11 @@ from .db import audit, record
 from .models import ExceptionRule, Job, uid
 from .notifications import notify_terminal
 from .policy import builtin_scan, decide, finding
+from .scan_recovery import TERMINAL_STATUSES, scan_recovery
 from .scanners import external
 from .search_index import index_job_findings
 from .sources import SourceError, clone, content_hash, extract_zip, validate_git_url
 from .submissions import prior_receipt, reserve_receipt, submission_identity
-
-TERMINAL = {"COMPLETED", "FAILED", "CANCELLED"}
 
 
 def owned_job(s, job_id, actor):
@@ -141,7 +140,7 @@ class ScanService:
             job = owned_job(s, job_id, actor)
             if job.owner_id != actor.id and actor.role != "admin":
                 raise HTTPException(403, "Only owner or administrator can cancel")
-            if job.status in TERMINAL:
+            if job.status in TERMINAL_STATUSES:
                 raise HTTPException(409, "Scan already finished")
             job.status, job.completed_at = "CANCELLED", time.time()
             audit(s, actor.id, "scan.cancel", job.id)
@@ -227,12 +226,14 @@ class ScanService:
                                 )
                             )
                             engine_started_at = (
-                                cached.result.get("engine_started_at") if cached else None
+                                cached.result.get("engine_started_at")
+                                if cached and isinstance(cached.result, dict)
+                                else None
                             )
                             if (
                                 type(engine_started_at) in (int, float)
                                 and now - self.settings.cache_seconds < engine_started_at <= now
-                                and cached.result.get("coverage_complete") is True
+                                and not scan_recovery(cached)["requires_rescan"]
                             ):
                                 result = copy.deepcopy(cached.result)
                                 row.cached_from = cached.id
@@ -286,7 +287,7 @@ class ScanService:
     def fail(self, job_id, status, message):
         with self.db.session.begin() as s:
             job = s.get(Job, job_id)
-            if job and job.status not in TERMINAL:
+            if job and job.status not in TERMINAL_STATUSES:
                 job.status, job.error, job.completed_at = status, message, time.time()
                 audit(s, job.owner_id, "scan." + status.lower(), job.id)
                 notify_terminal(s, job)

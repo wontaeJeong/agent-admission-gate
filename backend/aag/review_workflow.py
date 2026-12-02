@@ -15,6 +15,7 @@ from sqlalchemy import and_, case, or_, select, update
 from .db import audit, record
 from .models import Job, Review, ReviewEvent, User
 from .notifications import emit_notification
+from .scan_recovery import scan_recovery
 from .sources import validate_git_url
 
 
@@ -315,7 +316,7 @@ def decide_review(s, actor, review_id, data):
     job = s.get(Job, r.job_id)
     if job.status != "COMPLETED":
         raise HTTPException(409, "Scan must be completed")
-    if data.decision == "approved" and job.result.get("coverage_complete") is not True:
+    if data.decision == "approved" and scan_recovery(job)["requires_rescan"]:
         raise HTTPException(409, "Complete required scanners and rescan before approval")
     before, unclaimed = r.workflow_state, r.assignee_id is None
     predicates = [

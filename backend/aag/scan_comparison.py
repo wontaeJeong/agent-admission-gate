@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 from fastapi import HTTPException
 
+from .scan_recovery import scan_recovery
 from .sources import validate_git_url
 
 CLASSIFICATIONS = ("persisting", "moved_candidate", "new", "not_observed", "unmatched")
@@ -63,19 +64,9 @@ def metadata(job):
         "policy_version": text_or_none(result.get("policy_version")),
         "scanner_revision": text_or_none(result.get("scanner_revision")),
         "engines": projected,
-        "coverage_complete": (
-            job.status == "COMPLETED"
-            and result.get("coverage_complete") is True
-            and isinstance(result.get("findings"), list)
-            and all(isinstance(f, dict) for f in result["findings"])
-            and bool(projected)
-            and len(projected) == len(engines)
-            and all(
-                e["required"] is not None and (not e["required"] or e["status"] == "completed")
-                for e in projected
-            )
-            and not any(e.get("truncated") or e.get("skipped") for e in engines)
-        ),
+        "coverage_complete": job.status == "COMPLETED"
+        and not scan_recovery(job)["requires_rescan"]
+        and not any(e.get("truncated") or e.get("skipped") for e in engines),
     }
 
 

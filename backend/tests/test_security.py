@@ -204,6 +204,11 @@ def test_policy_missing_engine_and_llm_does_not_downgrade():
     assert decide([f], [{"required": True, "status": "completed"}]) == "BLOCK"
 
 
+def test_policy_cannot_allow_an_unclassifiable_severity():
+    f = finding("test", "rule", "unreported-value", "Synthetic")
+    assert decide([f], [{"required": True, "status": "completed"}]) == "REVIEW"
+
+
 def test_prod_settings_require_secure_oidc():
     with pytest.raises(ValueError):
         Settings(environment="prod")

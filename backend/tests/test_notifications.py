@@ -2,6 +2,7 @@ import time
 
 import pytest
 from aag.models import Job, User
+from aag.policy import finding
 from conftest import login as session_login
 from conftest import upload, wait_job
 from sqlalchemy import select
@@ -29,7 +30,11 @@ def reviewable(app, people):
             status="COMPLETED",
             verdict="REVIEW",
             effective_verdict="REVIEW",
-            result={"coverage_complete": True},
+            result={
+                "coverage_complete": True,
+                "engines": [{"name": "builtin", "status": "completed", "required": True}],
+                "findings": [finding("builtin", "rule", "medium", "Synthetic finding")],
+            },
         )
         s.add(job)
         s.flush()

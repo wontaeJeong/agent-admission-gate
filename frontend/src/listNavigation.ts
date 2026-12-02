@@ -8,7 +8,7 @@ export type ListState = {
 export type ViewFilters = { version: number; [key: string]: string | number };
 const keys: Record<ListResource, string[]> = {
   search: ["q", "type", "scope", "cursor"],
-  jobs: ["scope", "days", "status", "verdict", "q", "mine"],
+  jobs: ["scope", "days", "status", "verdict", "q", "mine", "failed_engine"],
   reviews: ["tab", "status", "stage", "assignee", "q", "sort"],
 };
 function validURL(resource: ListResource, value: unknown): value is string {

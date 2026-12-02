@@ -6,7 +6,7 @@ from datetime import datetime
 from importlib.metadata import distributions
 from pathlib import Path
 
-from .policy import finding
+from .policy import FINDING_SEVERITIES, finding
 from .sources import command
 
 
@@ -75,7 +75,7 @@ def normalize(engine, payload):
                 finding(
                     engine,
                     v["id"],
-                    v.get("severity", "unknown"),
+                    str(v.get("severity", "unknown")),
                     f"{v['id']} in {p.get('name')}@{p.get('version')}",
                     action="vulnerability",
                     remediation="Fixed versions: "
@@ -283,6 +283,13 @@ async def external(engine, argv, work, settings, required=True):
             if engine in {"skill", "mcp"}:
                 result["engine_version"] = cisco_version(engine, executable)
             result["status"] = "completed"
+            for item in findings:
+                if item["severity"] not in FINDING_SEVERITIES:
+                    # Keep the other findings even when one row cannot be classified.
+                    item["severity"] = "unknown"
+                    result.update(
+                        status="partial", error="Scanner reported an unsupported severity"
+                    )
             if engine == "syft":
                 result["packages"] = len(payload["artifacts"])
             if engine == "grype":

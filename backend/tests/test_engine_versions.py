@@ -121,3 +121,29 @@ def test_invalid_grype_build_date_is_unreported(built):
         "grype", {"descriptor": {"db": {"status": {"valid": True, "built": built}}}}
     )
     assert fields["database_version"] is None
+
+
+@pytest.mark.parametrize(
+    "severities,verdict", [(["unrated-value"], "REVIEW"), (["HIGH", "  "], "BLOCK")]
+)
+def test_unclassifiable_scanner_severity_preserves_other_risks_and_requires_rescan(
+    client, monkeypatch, severities, verdict
+):
+    async def command(argv, **kwargs):
+        payload = {
+            "findings": [{"severity": value, "title": "Synthetic finding"} for value in severities],
+            "is_safe": False,
+        }
+        return 0, json.dumps(payload), ""
+
+    monkeypatch.setattr(scanners.shutil, "which", lambda name: name)
+    monkeypatch.setattr(scanners, "command", command)
+    job = wait_job(client, upload(client, {"SKILL.md": "Synthetic scanner input"}))
+    assert job["verdict"] == verdict
+    assert job["result"]["coverage_complete"] is False
+    assert job["recovery"] == {
+        "failed_engines": [{"name": "skill", "status": "partial"}],
+        "requires_rescan": True,
+        "risk_count": len(severities),
+    }
+    assert job["result"]["findings"][-1]["severity"] == "unknown"
