@@ -250,7 +250,7 @@ def full_tools(app, monkeypatch):
                         "evaluation": {
                             "status": "compliant",
                             "summary": {"packages": {"total": 1}},
-                            "findings": {"packages": []},
+                            "findings": {"packages": [{"name": "synthetic", "decision": "allow"}]},
                         }
                     }
                 ]
@@ -533,4 +533,74 @@ def test_manifest_rejects_duplicate_unconditional_engine(app, client):
 def test_grant_target_boolean_is_not_a_package_count(app, client, full_tools):
     full_tools[1]["grant"]["run"]["targets"][0]["evaluation"]["summary"]["packages"]["total"] = True
     job = wait_job(client, upload(client, profile="full"))
+    assert_decision(lookup(client, job), "rescan_required", "evidence_incomplete", job["id"])
+
+
+@pytest.mark.parametrize(
+    "reported,decisions",
+    [
+        ("noncompliant", []),
+        ("noncompliant", ["allow"]),
+        ("compliant", ["deny"]),
+        ("noncompliant", ["ignore"]),
+        ("noncompliant", ["unrecognized"]),
+    ],
+)
+def test_inconsistent_grant_target_retains_findings_and_requires_rescan(
+    client, full_tools, reported, decisions
+):
+    target = full_tools[1]["grant"]["run"]["targets"][0]["evaluation"]
+    target["status"] = reported
+    target["findings"]["packages"] = [{"name": "synthetic", "decision": d} for d in decisions]
+    job = wait_job(client, upload(client, profile="full"))
+    grant = next(e for e in job["result"]["engines"] if e["name"] == "grant")
+    assert grant["status"] == "partial"
+    assert [f["rule"] for f in job["result"]["findings"] if f["engine"] == "grant"] == [
+        "license." + d for d in decisions if d != "allow"
+    ]
+    assert job["verdict"] == "REVIEW"
+    assert_decision(lookup(client, job), "rescan_required", "evidence_incomplete", job["id"])
+
+
+def test_each_grant_target_needs_its_own_denied_package(client, full_tools):
+    reports = full_tools[1]
+    reports["syft"]["artifacts"].append(
+        {"name": "second", "version": "1", "licenses": [{"value": "MIT"}]}
+    )
+    targets = reports["grant"]["run"]["targets"]
+    targets[0]["evaluation"]["status"] = "noncompliant"
+    targets.append(
+        {
+            "evaluation": {
+                "status": "noncompliant",
+                "summary": {"packages": {"total": 1}},
+                "findings": {"packages": [{"name": "second", "decision": "deny"}]},
+            }
+        }
+    )
+    job = wait_job(client, upload(client, profile="full"))
+    assert any(f["rule"] == "license.deny" for f in job["result"]["findings"])
+    assert_decision(lookup(client, job), "rescan_required", "evidence_incomplete", job["id"])
+
+
+def test_grant_decision_summary_cannot_hide_a_denial(client, full_tools):
+    target = full_tools[1]["grant"]["run"]["targets"][0]["evaluation"]
+    target["summary"]["packages"].update(allowed=0, denied=1, ignored=0)
+    job = wait_job(client, upload(client, profile="full"))
+    assert job["verdict"] == "REVIEW"
+    assert_decision(lookup(client, job), "rescan_required", "evidence_incomplete", job["id"])
+
+
+def test_stored_grant_denial_requires_its_normalized_risk(app, client, full_tools):
+    target = full_tools[1]["grant"]["run"]["targets"][0]["evaluation"]
+    target["status"] = "noncompliant"
+    target["findings"]["packages"][0]["decision"] = "deny"
+    job = wait_job(client, upload(client, profile="full"))
+    assert_decision(lookup(client, job), "blocked", "review_required", job["id"])
+    with app.state.db.session.begin() as s:
+        row = s.get(Job, job["id"])
+        row.result = job["result"] | {
+            "findings": [f | {"severity": "info"} for f in job["result"]["findings"]]
+        }
+        row.verdict = row.effective_verdict = "ALLOW"
     assert_decision(lookup(client, job), "rescan_required", "evidence_incomplete", job["id"])

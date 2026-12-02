@@ -5,7 +5,7 @@ from collections import Counter
 from .llm import advisory_findings, systemone_probability
 from .policy import valid_finding
 from .scan_recovery import PROFILE_ENGINES, scan_recovery
-from .scanners import ScannerContractError, normalize, report_versions
+from .scanners import ScannerContractError, normalize, report_versions, valid_grant_targets
 
 
 def required_engine_runs(files, profile, osv_enabled):
@@ -114,6 +114,10 @@ def engine_evidence(job, settings):
         if name not in ("llm", "builtin"):
             if type(engine.get("exit_code")) is not int or engine["exit_code"] not in (0, 1):
                 return False
+        if name == "grant" and not valid_grant_targets(
+            engine.get("targets"), engine.get("packages"), findings
+        ):
+            return False
         if name == "grype":
             try:
                 versions = report_versions("grype", {"descriptor": {"db": engine.get("database")}})
