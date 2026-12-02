@@ -1,4 +1,5 @@
 import asyncio
+import re
 from typing import Literal
 
 from fastapi import (
@@ -46,6 +47,15 @@ from .service import owned_job
 router = APIRouter(prefix="/api")
 
 
+def submission_key(request: Request):
+    keys = request.headers.getlist("Idempotency-Key")
+    if not keys:
+        return None
+    if len(keys) != 1 or not re.fullmatch(r"[A-Za-z0-9._~-]{1,128}", keys[0]):
+        raise HTTPException(422, "Invalid Idempotency-Key")
+    return keys[0]
+
+
 @router.post("/scans", status_code=202)
 async def scan(
     data: ScanRequest,
@@ -54,12 +64,15 @@ async def scan(
     wait: int = Query(0, ge=0, le=30),
     a: Actor = Depends(actor),
 ):
-    result = await request.app.state.scans.submit(a, data)
+    if wait:
+        a.scope("scan:read")
+    result = await request.app.state.scans.submit(a, data, idempotency_key=submission_key(request))
     response.headers["Location"] = "/api/scans/" + result["id"]
     if wait:
-        task = request.app.state.scans.tasks[result["id"]]
+        task = request.app.state.scans.tasks.get(result["id"])
         try:
-            await asyncio.wait_for(asyncio.shield(task), wait)
+            if task is not None:
+                await asyncio.wait_for(asyncio.shield(task), wait)
         except TimeoutError:
             return result
         with request.app.state.db.session() as s:
@@ -88,6 +101,7 @@ async def upload_scan(
     return await request.app.state.scans.submit(
         a,
         upload=data,
+        idempotency_key=submission_key(request),
         filename=file.filename,
         upload_profile=profile,
         upload_force=force_rescan,

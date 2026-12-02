@@ -60,10 +60,12 @@ async function capture(
   light = false,
 ) {
   if (process.env.AAG_CAPTURE_EVIDENCE !== "1") return;
-  const dir = resolve(
-    import.meta.dirname,
-    "../../docs/engineering/screenshots/convenience-final",
-  );
+  const dir =
+    process.env.AAG_CAPTURE_DIR ||
+    resolve(
+      import.meta.dirname,
+      "../../docs/engineering/screenshots/convenience-final",
+    );
   mkdirSync(dir, { recursive: true });
   await page.setViewportSize(
     mobile ? { width: 390, height: 844 } : { width: 1440, height: 1000 },
@@ -212,6 +214,7 @@ for (const consumer of [
               .getByLabel(fieldName, { exact: true })
               .fill("Synthetic authored " + consumer + " input");
           }
+          const submissionKeys: (string | undefined)[] = [];
           let posts = 0,
             createdId = "",
             release!: () => void;
@@ -224,11 +227,15 @@ for (const consumer of [
               if (intercept.request().method() !== "POST")
                 return intercept.continue();
               posts++;
+              submissionKeys.push(
+                intercept.request().headers()["idempotency-key"],
+              );
               const response = await intercept.fetch();
               expect(response.status()).toBe(
                 consumer === "scan" || consumer === "rerun" ? 202 : 201,
               );
               createdId = (await response.json()).id;
+              if (posts > 1) return intercept.fulfill({ response });
               await held;
               await intercept.fulfill({
                 response,
@@ -367,6 +374,23 @@ for (const consumer of [
           expect(posts).toBe(1);
           if (failure === "empty" && consumer === "board")
             await capture(page, "board-verified-desktop-light", false, true);
+          if (consumer === "scan" && failure === "empty") {
+            await capture(page, "idempotent-zip-retry");
+            await capture(page, "idempotent-zip-retry-mobile", true);
+            const firstId = createdId;
+            await page
+              .getByRole("button", { name: submitName, exact: true })
+              .click();
+            await expect(page).toHaveURL(
+              fixture.origin + expectedPath + firstId,
+            );
+            expect(submissionKeys[0]).toBeTruthy();
+            expect(submissionKeys).toEqual([
+              submissionKeys[0],
+              submissionKeys[0],
+            ]);
+            return;
+          }
           await recovered.click();
           await expect(page).toHaveURL(
             fixture.origin + expectedPath + createdId,

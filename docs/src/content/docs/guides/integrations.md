@@ -36,6 +36,10 @@ aag get SCAN_ID
 
 CLI는 완료된 비허용 판정에 exit code 2, 실행 실패·취소에 1을 반환합니다. 무기한 API 응답을 기다리지 않도록 요청 timeout과 서버 검사 전체 timeout을 적용합니다.
 
+## 제출 재시도
+
+CLI의 Git·ZIP 제출은 실행마다 새 키를 만들고 전송 오류나 불완전한 접수 응답을 받으면 같은 키로 한 번 다시 보냅니다. 재시도 후에도 접수 결과가 불분명하면 CLI가 출력한 키를 `--idempotency-key`로 지정하고 같은 입력을 제출하세요. 여러 프로세스에 걸친 CI 재시도는 최초 제출부터 같은 키를 지정할 수 있습니다. 별도 재검사에는 새 키를 사용하세요. 중복 방지는 해당 헤더를 지원하는 서버에서 제공됩니다.
+
 ## CLI 검사 대기
 
 `aag scan https://github.com/example/project.git --wait` 또는 `aag upload package.zip --wait`는 검사가 끝날 때까지 기다린 뒤 결과 JSON을 출력합니다. 대기 없이 제출하면 접수 응답의 `id`로 나중에 `aag wait <scan-id>`를 실행할 수 있습니다. 이 명령은 기존 검사만 조회합니다.
