@@ -2,14 +2,15 @@
   "name": "agent-admission-gate-web",
   "version": "0.1.0",
   "private": true,
+  "packageManager": "bun@1.4.5",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0",
-    "build": "tsc -b && vite build",
-    "test": "vitest run",
-    "test:e2e": "playwright test",
-    "format": "prettier --write src e2e *.ts",
-    "format:check": "prettier --check src e2e *.ts"
+    "dev": "bun --bun vite --host 0.0.0.0",
+    "build": "bun --bun tsc -b && bun --bun vite build",
+    "test": "bun --bun vitest run",
+    "test:e2e": "node -e \"if (process.versions.bun) throw new Error('Playwright requires Node.js 24 on PATH')\" && playwright test",
+    "format": "bun --bun prettier --write src e2e *.ts",
+    "format:check": "bun --bun prettier --check src e2e *.ts"
   },
   "dependencies": {
     "@radix-ui/react-dropdown-menu": "^2.2.1",

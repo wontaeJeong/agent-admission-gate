@@ -11,13 +11,13 @@ FastAPI + React 기반의 독립 구현입니다. Cisco 제품이 아니며, 사
 
 ## 실행
 
-Python 3.12+, Node.js 24, uv, Git이 필요합니다.
+Python 3.12+, Bun 1.4.5, uv, Git이 필요합니다. Playwright 브라우저 테스트에는 Node.js 24가 필요하고, Astro 문서는 Node.js 24와 npm으로 빌드합니다.
 
 ```bash
 cp .env.example .env
 # .env의 AAG_BOOTSTRAP_PASSWORD를 12자 이상의 비밀번호로 설정
 uv sync --frozen
-cd frontend && npm ci && npm run build && cd ..
+cd frontend && bun install --frozen-lockfile && bun run build && cd ..
 uv run uvicorn aag.main:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
@@ -68,8 +68,8 @@ docker compose up --build
 make check                  # Python lint/format, TypeScript/build, theme contrast
 uv run pytest               # API, authorization, policy, input boundaries, adapters
 cd frontend
-npx playwright install chromium
-npm run test:e2e             # 실제 서버 + 브라우저 흐름
+bun run playwright install chromium
+bun run test:e2e             # 실제 서버 + 브라우저 흐름
 cd ../docs && npm ci && npm run build  # Astro Starlight
 ```
 

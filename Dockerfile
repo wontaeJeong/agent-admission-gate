@@ -1,9 +1,9 @@
-FROM node:24-bookworm-slim AS web
+FROM oven/bun:1.4.5-slim AS web
 WORKDIR /build
-COPY frontend/package*.json ./
-RUN npm ci --no-audit --no-fund
+COPY frontend/package.json frontend/bun.lock ./
+RUN bun install --frozen-lockfile
 COPY frontend/ ./
-RUN npm run build
+RUN bun run build
 
 FROM ghcr.io/astral-sh/uv:0.13.4-python3.12-trixie-slim AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*

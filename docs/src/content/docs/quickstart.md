@@ -2,13 +2,13 @@
 title: 실행 가이드
 ---
 
-Python 3.12+, Node 24, Git과 uv를 설치하세요.
+Python 3.12+, Bun 1.4.5, Git과 uv를 설치하세요.
 
 ```bash
 cp .env.example .env
 # AAG_BOOTSTRAP_PASSWORD를 설정합니다.
 uv sync --frozen
-cd frontend && npm ci && npm run build && cd ..
+cd frontend && bun install --frozen-lockfile && bun run build && cd ..
 uv run uvicorn aag.main:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
@@ -24,4 +24,4 @@ uv run aag create-local-user alice
 
 공지·VOC를 개발 중 확인할 때만 `AAG_BOARDS_ENABLED=true`로 켜세요. 기본값과 배포 예제는 모두 false입니다.
 
-프론트 개발 서버를 사용한다면 `AAG_PUBLIC_URL=http://localhost:5173`으로 백엔드를 띄우고 `cd frontend && npm run dev`를 실행합니다. Origin 검증과 OIDC redirect URI는 실제 브라우저 origin과 같아야 합니다.
+프론트 개발 서버를 사용한다면 `AAG_PUBLIC_URL=http://localhost:5173`으로 백엔드를 띄우고 `cd frontend && bun run dev`를 실행합니다. Origin 검증과 OIDC redirect URI는 실제 브라우저 origin과 같아야 합니다.
