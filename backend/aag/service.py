@@ -14,7 +14,8 @@ from . import __version__, llm
 from .db import audit, record
 from .models import ExceptionRule, Job, ScanExceptionApplication, uid
 from .notifications import notify_terminal
-from .policy import builtin_scan, decide, finding
+from .policy import builtin_scan, decide
+from .scan_evidence import matches_manifest, required_engine_runs
 from .scan_recovery import TERMINAL_STATUSES, scan_recovery
 from .scanners import external
 from .search_index import index_job_findings
@@ -205,6 +206,9 @@ class ScanService:
                         if not files:
                             raise SourceError("No files to scan")
                         checksum = await asyncio.to_thread(content_hash, files, root)
+                        required_runs = required_engine_runs(
+                            files, job.profile, self.settings.osv_enabled
+                        )
                         cache_key = scan_cache_key(checksum, job.profile, self.settings)
                         with self.db.session.begin() as s:
                             row = s.get(Job, job_id)
@@ -239,13 +243,15 @@ class ScanService:
                                 type(engine_started_at) in (int, float)
                                 and now - self.settings.cache_seconds < engine_started_at <= now
                                 and not scan_recovery(cached)["requires_rescan"]
+                                and cached.result.get("required_engine_runs") == required_runs
+                                and matches_manifest(cached.result)
                             ):
                                 result = copy.deepcopy(cached.result)
                                 row.cached_from = cached.id
                             else:
                                 result = None
                         if result is None:
-                            result = await self.scan(job, files, root, work)
+                            result = await self.scan(job, files, root, work, required_runs)
                         with self.db.session.begin() as s:
                             exceptions = s.scalars(
                                 select(ExceptionRule).where(
@@ -305,13 +311,14 @@ class ScanService:
                 audit(s, job.owner_id, "scan." + status.lower(), job.id)
                 notify_terminal(s, job)
 
-    async def scan(self, job, files, root, work):
+    async def scan(self, job, files, root, work, required_runs):
         started = time.time()
         findings, coverage = await asyncio.to_thread(builtin_scan, files, root)
         engines = [
             {
                 "name": "builtin",
                 "engine_version": __version__,
+                "finding_count": len(findings),
                 "database_applicable": False,
                 "status": "completed"
                 if not coverage["skipped"] and not coverage["truncated"]
@@ -324,6 +331,7 @@ class ScanService:
         ]
         result = {
             "engine_started_at": started,
+            "required_engine_runs": required_runs,
             "findings": findings,
             "engines": engines,
             "policy_version": self.settings.policy_version,
@@ -389,14 +397,7 @@ class ScanService:
                 ]:
                     engine, found, payload = await external(name, argv, work, self.settings)
                     if name == "grant" and engine["status"] == "completed":
-                        count = sum(
-                            t["evaluation"]["summary"]["packages"].get(
-                                "cataloged", t["evaluation"]["summary"]["packages"]["total"]
-                            )
-                            for t in payload["run"]["targets"]
-                        )
-                        engine["packages"] = count
-                        if count != len(sbom["artifacts"]):
+                        if engine["packages"] != len(sbom["artifacts"]):
                             engine.update(
                                 status="partial", error="Syft and Grant package counts differ"
                             )
@@ -440,16 +441,9 @@ class ScanService:
                     )
                     result["llm"] = advice
                     engine["status"] = "completed"
-                    if advice["needs_review"]:
-                        findings.append(
-                            finding(
-                                "llm",
-                                "advisory.review",
-                                "medium",
-                                "Model recommends human review",
-                                evidence=advice["reason"],
-                            )
-                        )
+                    advisory = llm.advisory_findings(advice)
+                    engine["finding_count"] = len(advisory)
+                    findings.extend(advisory)
                 except Exception:
                     engine.update(
                         status="failed",

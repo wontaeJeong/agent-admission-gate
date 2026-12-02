@@ -292,6 +292,15 @@ async def external(engine, argv, work, settings, required=True):
                     )
             if engine == "syft":
                 result["packages"] = len(payload["artifacts"])
+            if engine == "grant":
+                counts = []
+                for target in payload["run"]["targets"]:
+                    packages = target["evaluation"]["summary"]["packages"]
+                    count = packages.get("cataloged", packages["total"])
+                    if type(count) is not int or count < 0:
+                        raise ScannerContractError("Invalid Grant package count")
+                    counts.append(count)
+                result["packages"] = sum(counts)
             if engine == "grype":
                 result["database"] = payload.get("descriptor", {}).get("db", {})
         except TimeoutError:
@@ -301,5 +310,6 @@ async def external(engine, argv, work, settings, required=True):
                 status="failed",
                 error="Scanner failed or returned an unsupported result; check pinned engine version",
             )
+    result["finding_count"] = len(findings)
     result["duration_ms"] = (time.time() - start) * 1000
     return result, findings, payload

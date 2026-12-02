@@ -242,7 +242,8 @@ def upstream_status(settings, subject: str) -> IdentityStatus:
         raise HTTPException(503, "Identity lifecycle verification unavailable") from None
 
 
-def check_identity(db, settings, subject: str, user_id: str | None = None) -> IdentityStatus:
+def verified_identity_status(settings, subject: str) -> IdentityStatus:
+    """Read current identity at both configured authorities without changing credentials."""
     if not lifecycle_configured(settings):
         raise HTTPException(503, "Identity lifecycle verification unavailable")
     prefix = settings.oidc_issuer + "|"
@@ -260,6 +261,13 @@ def check_identity(db, settings, subject: str, user_id: str | None = None) -> Id
                 # Offset pagination may skip a group during concurrent changes.
                 raise HTTPException(503, "Identity lifecycle verification unavailable")
             return IdentityStatus(True, status.groups & upstream.groups)
+    return IdentityStatus(False, frozenset())
+
+
+def check_identity(db, settings, subject: str, user_id: str | None = None) -> IdentityStatus:
+    status = verified_identity_status(settings, subject)
+    if status.enabled:
+        return status
     with db.lifecycle_lock:
         db.lifecycle_epochs[subject] = db.lifecycle_epochs.get(subject, 0) + 1
         # A concurrent first login may have created the user after the lookup.

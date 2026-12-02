@@ -5,18 +5,19 @@ from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel
-from sqlalchemy import or_, select
+from sqlalchemy import case, or_, select
 
+from .identity_lifecycle import verified_identity_status
 from .models import ExceptionRule, Job, Review, ScanExceptionApplication, User
-from .policy import decide, valid_finding
-from .scan_recovery import scan_recovery
-from .scanners import ScannerContractError, report_versions
+from .policy import decide
+from .scan_evidence import engine_evidence, nonempty
 from .service import scan_cache_key
 from .sources import validate_git_url
 
 ReasonCode = Literal[
     "current_evidence",
     "review_approved",
+    "reviewer_unverified",
     "review_rejected",
     "policy_block",
     "review_required",
@@ -62,68 +63,6 @@ def rank_attempt(row, now):
     if not activity or not all(valid_time(t, now) for t in activity):
         return float("inf")
     return max(activity)
-
-
-def engine_evidence(job, settings):
-    if scan_recovery(job)["requires_rescan"]:
-        return False
-    findings, engines = job.result["findings"], job.result["engines"]
-    observed = {e["name"] for e in engines}
-    if not all(valid_finding(f) and f["engine"] in observed for f in findings):
-        return False
-    for engine in engines:
-        name = engine["name"]
-        if engine["required"] is not True or engine["status"] != "completed":
-            return False
-        db_applicable = name in ("grype", "osv")
-        if engine.get("database_applicable") is not db_applicable:
-            return False
-        if name == "builtin":
-            if (
-                type(engine.get("files_scanned")) is not int
-                or engine["files_scanned"] < 1
-                or engine.get("truncated") is not False
-                or engine.get("skipped") != []
-            ):
-                return False
-        if name not in ("llm", "builtin"):
-            if type(engine.get("exit_code")) is not int or engine["exit_code"] not in (0, 1):
-                return False
-        if name == "grype":
-            try:
-                versions = report_versions("grype", {"descriptor": {"db": engine.get("database")}})
-            except ScannerContractError:
-                return False
-            if not versions["database_version"] or versions["database_version"] != engine.get(
-                "database_version"
-            ):
-                return False
-        # Cisco can run outside a versioned distribution and OSV reports no DB/build version.
-        # The scanner_revision binds these tools; a missing engine run is still incomplete.
-        if name not in ("llm", "skill", "mcp", "osv") and not nonempty(
-            engine.get("engine_version")
-        ):
-            return False
-    if job.profile == "static":
-        return observed <= {"builtin", "skill", "mcp"}
-    advice = job.result.get("llm")
-    return (
-        settings.llm_provider != "disabled"
-        and (("osv" in observed) == settings.osv_enabled)
-        and isinstance(advice, dict)
-        and type(advice.get("needs_review")) is bool
-        and isinstance(advice.get("reason"), str)
-        and advice["needs_review"]
-        == any(f["engine"] == "llm" and f["rule"] == "advisory.review" for f in findings)
-        and (
-            settings.llm_provider != "systemone"
-            or advice.get("runtime") == settings.systemone_runtime
-        )
-    )
-
-
-def nonempty(value):
-    return isinstance(value, str) and bool(value.strip())
 
 
 def exceptions_current(s, job, now):
@@ -180,21 +119,36 @@ def evidence_problem(s, job, settings, now, engine_start):
     return None
 
 
-def assess(s, job, review, reviewer_qualified, settings, now, engine_start):
+def reviewer_verified(subject, settings):
+    if not subject:
+        return False
+    if settings.auth_mode == "local":
+        return subject.startswith("local:")
+    try:
+        identity = verified_identity_status(settings, subject)
+    except HTTPException:
+        return False
+    return identity.enabled and settings.oidc_reviewer_group_id in identity.groups
+
+
+def assess(s, job, review, reviewer_subject, settings, now, engine_start):
     if review and review.status == "rejected":
         return Admission(status="blocked", reasons=["review_rejected"], evidence_scan_id=job.id)
     if problem := evidence_problem(s, job, settings, now, engine_start):
         return rescan(problem, job.id)
+    if review and review.status == "approved" and job.verdict == job.effective_verdict == "ALLOW":
+        return Admission(status="usable", reasons=["current_evidence"], evidence_scan_id=job.id)
     if review and review.status == "approved" and job.cached_from is None:
         if (
             review.requester_id == job.owner_id
             and review.reviewer_id != job.owner_id
             and review.workflow_state == "closed"
-            and reviewer_qualified
             and valid_time(review.decided_at, now)
             and review.decided_at >= job.completed_at
             and job.effective_verdict == "ALLOW"
         ):
+            if not reviewer_verified(reviewer_subject, settings):
+                return rescan("reviewer_unverified", job.id)
             return Admission(status="usable", reasons=["review_approved"], evidence_scan_id=job.id)
     if job.verdict == "BLOCK":
         return Admission(status="blocked", reasons=["policy_block"], evidence_scan_id=job.id)
@@ -272,13 +226,17 @@ def current_admission(s, actor, settings, source_type, source, content_hash, pro
             outcomes.append(rescan("provenance_unknown", row.id))
             continue
         group = (
-            select(Job, Review, User.active & User.reviewer)
+            select(
+                Job,
+                Review,
+                case((User.active & User.reviewer, User.subject)),
+            )
             .outerjoin(Review, Review.job_id == Job.id)
             .outerjoin(User, User.id == Review.reviewer_id)
             .where(*scope, or_(Job.id == row.id, Job.cached_from == row.id))
         )
-        for job, review, qualified in s.execute(group.execution_options(yield_per=16)):
-            result = assess(s, job, review, qualified, settings, now, row.engine_start)
+        for job, review, reviewer_subject in s.execute(group.execution_options(yield_per=16)):
+            result = assess(s, job, review, reviewer_subject, settings, now, row.engine_start)
             if job.id == row.id or result.status != "usable":
                 outcomes.append(result)
     return min(outcomes, key=restrictiveness)

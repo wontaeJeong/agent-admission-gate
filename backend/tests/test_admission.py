@@ -231,14 +231,16 @@ def test_only_previously_applied_current_exact_exception_can_support_admission(a
     assert client.get("/api/scans/" + used["id"]).json()["result"] == used["result"]
 
 
-def test_full_profile_requires_current_engine_set_and_model_result(app, client, monkeypatch):
+@pytest.fixture
+def full_tools(app, monkeypatch):
     from aag import scanners, service
 
     settings = app.state.settings
     settings.llm_provider, settings.llm_model = "onprem", "synthetic-model"
     db = {"schemaVersion": "6", "valid": True, "built": "2026-01-01T00:00:00Z"}
+    pkg = {"name": "synthetic", "version": "1.2", "licenses": [{"value": "MIT"}]}
     reports = {
-        "syft": {"artifacts": [], "descriptor": {"version": "1.0"}},
+        "syft": {"artifacts": [pkg], "descriptor": {"version": "1.0"}},
         "grype": {"matches": [], "descriptor": {"version": "1.0", "db": {"status": db}}},
         "grant": {
             "version": "1.0",
@@ -247,7 +249,7 @@ def test_full_profile_requires_current_engine_set_and_model_result(app, client, 
                     {
                         "evaluation": {
                             "status": "compliant",
-                            "summary": {"packages": {"total": 0}},
+                            "summary": {"packages": {"total": 1}},
                             "findings": {"packages": []},
                         }
                     }
@@ -265,7 +267,14 @@ def test_full_profile_requires_current_engine_set_and_model_result(app, client, 
 
     monkeypatch.setattr(scanners.shutil, "which", lambda name: name)
     monkeypatch.setattr(scanners, "command", command)
+    real_judge = service.llm.judge
     monkeypatch.setattr(service.llm, "judge", judge)
+    return real_judge, reports
+
+
+def test_full_profile_requires_current_engine_set_and_model_result(app, client, full_tools):
+    settings = app.state.settings
+    pkg = full_tools[1]["syft"]["artifacts"][0]
     job = wait_job(client, upload(client, profile="full"))
     assert_decision(lookup(client, job), "usable", "current_evidence", job["id"])
     broken_grype = [
@@ -273,6 +282,29 @@ def test_full_profile_requires_current_engine_set_and_model_result(app, client, 
         for e in job["result"]["engines"]
     ]
     for patch in [
+        {"sbom": None},
+        {"sbom": {}},
+        {"sbom": {"packages": []}},
+        *(
+            {"sbom": {"packages": [pkg | patch]}}
+            for patch in [
+                {"name": None},
+                {"version": {}},
+                {"purl": []},
+                {"licenses": ["MIT"]},
+                {"licenses": []},
+            ]
+        ),
+        *(
+            {
+                "engines": [
+                    e | {"packages": count} if e["name"] == name else e
+                    for e in job["result"]["engines"]
+                ]
+            }
+            for name in ("grant", "syft")
+            for count in (None, True, -1, 2)
+        ),
         {"engines": broken_grype},
         {"llm": {}},
         {"llm": {"needs_review": True, "reason": "Review"}},
@@ -345,3 +377,160 @@ def test_truncated_builtin_metadata_cannot_establish_coverage(app, client):
             e = job["result"]["engines"][0] | patch
             s.get(Job, job["id"]).result = job["result"] | {"engines": [e]}
         assert_decision(lookup(client, job), "rescan_required", "evidence_incomplete", job["id"])
+
+
+def test_expected_runs_survive_missing_conditional_engine_reports(app, client, monkeypatch):
+    from aag import scanners
+
+    async def command(argv, **kwargs):
+        result = (
+            {"findings": [], "is_safe": True}
+            if argv[0] == "skill-scanner"
+            else {
+                "scan_results": [{"status": "completed", "is_safe": True, "findings": {"yara": []}}]
+            }
+        )
+        return 0, json.dumps(result), ""
+
+    monkeypatch.setattr(scanners.shutil, "which", lambda name: name)
+    monkeypatch.setattr(scanners, "command", command)
+    files = {"a/SKILL.md": "A", "b/SKILL.md": "B", "a/tools.json": "{}"}
+    job = wait_job(client, upload(client, files))
+    engines = job["result"]["engines"]
+    for name in ("skill", "mcp"):
+        missing = list(engines)
+        missing.pop(next(i for i, e in enumerate(missing) if e["name"] == name))
+        with app.state.db.session.begin() as s:
+            s.get(Job, job["id"]).result = job["result"] | {"engines": missing}
+        assert_decision(lookup(client, job), "rescan_required", "evidence_incomplete", job["id"])
+    assert job["result"]["required_engine_runs"] == {"builtin": 1, "skill": 2, "mcp": 1}
+    with app.state.db.session.begin() as s:
+        s.get(Job, job["id"]).result = job["result"]
+    assert lookup(client, job).json()["status"] == "usable"
+
+
+def test_historical_evidence_without_required_runs_must_reexecute(app, client):
+    original = wait_job(client, upload(client))
+    with app.state.db.session.begin() as s:
+        s.get(Job, original["id"]).result = {
+            k: v for k, v in original["result"].items() if k != "required_engine_runs"
+        }
+    assert_decision(
+        lookup(client, original), "rescan_required", "evidence_incomplete", original["id"]
+    )
+    repeat = wait_job(client, upload(client))
+    assert repeat["cached_from"] is None
+    assert_decision(lookup(client, original), "usable", "current_evidence", repeat["id"])
+
+
+def test_external_exit_one_requires_findings_from_that_execution(app, client, monkeypatch):
+    from aag import scanners
+
+    async def command(argv, **kwargs):
+        first = argv[2].endswith("/a")
+        findings = [{"severity": "low", "title": "Synthetic observation"}] if first else []
+        return int(first), json.dumps({"findings": findings, "is_safe": not first}), ""
+
+    monkeypatch.setattr(scanners.shutil, "which", lambda name: name)
+    monkeypatch.setattr(scanners, "command", command)
+    job = wait_job(client, upload(client, {"a/SKILL.md": "A", "b/SKILL.md": "B"}))
+    assert_decision(lookup(client, job), "usable", "current_evidence", job["id"])
+    engines = job["result"]["engines"]
+    for changes in [{"exit_code": 1}, {"finding_count": 1}]:
+        forged = [
+            e | changes if e["name"] == "skill" and e["exit_code"] == 0 else e for e in engines
+        ]
+        with app.state.db.session.begin() as s:
+            s.get(Job, job["id"]).result = job["result"] | {"engines": forged}
+        assert_decision(lookup(client, job), "rescan_required", "evidence_incomplete", job["id"])
+
+
+def test_approval_uses_current_reviewer_identity(app, client, people, monkeypatch):
+    from test_identity_lifecycle import setup_keycloak
+
+    job = fresh(client, "process.env")
+    decision(client, job, "approved")
+    clean = fresh(client)
+    decision(client, clean, "approved")
+    state, _, _ = setup_keycloak(app, monkeypatch)
+    issuer = app.state.settings.oidc_issuer
+    with app.state.db.session.begin() as s:
+        s.get(User, job["owner_id"]).subject = issuer + "|subject-2"
+    assert_decision(lookup(client, job), "rescan_required", "reviewer_unverified", job["id"])
+    job = fresh(client, "process.env")
+    r = client.post(f"/api/scans/{job['id']}/review", json={"reason": "Please review"})
+    assert r.status_code == 201
+    # Complete a real independent review using the currently eligible second SSO session.
+    response = client.post(
+        f"/api/reviews/{r.json()['id']}/decision",
+        json={"decision": "approved", "reason": "Independent approval"},
+        headers={"Cookie": "aag_session=session-token"},
+    )
+    assert response.status_code == 200, response.text
+    assert_decision(lookup(client, job), "usable", "review_approved", job["id"])
+    state["upstream_groups"] = ["group-access"]
+    assert_decision(lookup(client, job), "rescan_required", "reviewer_unverified", job["id"])
+    assert_decision(lookup(client, clean), "usable", "current_evidence", clean["id"])
+    # Test requester auth remains available while reviewer verification has no authority.
+    app.state.settings.oidc_lifecycle_sync_confirmed = False
+    assert_decision(lookup(client, job), "rescan_required", "reviewer_unverified", job["id"])
+
+
+def test_systemone_admission_recomputes_decision_from_raw_answer(
+    app, client, full_tools, monkeypatch
+):
+    import httpx
+    from aag import llm
+    from test_adapters import mock_http
+
+    settings = app.state.settings
+    settings.llm_provider = "systemone"
+    monkeypatch.setattr(llm, "judge", full_tools[0])
+    probability = 0.1
+    mock_http(
+        monkeypatch,
+        lambda req: httpx.Response(
+            200, json={"answers": {"needs_review": {"type": "noul", "noul": probability}}}
+        ),
+    )
+    job = wait_job(client, upload(client, profile="full"))
+    assert_decision(lookup(client, job), "usable", "current_evidence", job["id"])
+    advice = job["result"]["llm"]
+    for patch in [
+        {"answers": {}},
+        {"probability": None},
+        {"threshold": None},
+        {"threshold": 0.99},
+        {"answers": {"needs_review": {"type": "noul", "noul": True}}},
+        {"answers": {"needs_review": {"type": "noul", "noul": 0.95}}, "probability": 0.95},
+    ]:
+        with app.state.db.session.begin() as s:
+            s.get(Job, job["id"]).result = job["result"] | {"llm": advice | patch}
+        assert_decision(lookup(client, job), "rescan_required", "evidence_incomplete", job["id"])
+
+    probability = 0.95
+    high = wait_job(client, upload(client, {"other.txt": "Documentation"}, profile="full"))
+    assert_decision(lookup(client, high), "blocked", "review_required", high["id"])
+    with app.state.db.session.begin() as s:
+        row = s.get(Job, high["id"])
+        row.result = high["result"] | {
+            "findings": [f | {"severity": "low"} for f in high["result"]["findings"]]
+        }
+        row.verdict = row.effective_verdict = "ALLOW"
+    assert_decision(lookup(client, high), "rescan_required", "evidence_incomplete", high["id"])
+
+
+def test_manifest_rejects_duplicate_unconditional_engine(app, client):
+    job = fresh(client)
+    with app.state.db.session.begin() as s:
+        s.get(Job, job["id"]).result = job["result"] | {
+            "engines": 2 * job["result"]["engines"],
+            "required_engine_runs": {"builtin": 2},
+        }
+    assert_decision(lookup(client, job), "rescan_required", "evidence_incomplete", job["id"])
+
+
+def test_grant_target_boolean_is_not_a_package_count(app, client, full_tools):
+    full_tools[1]["grant"]["run"]["targets"][0]["evaluation"]["summary"]["packages"]["total"] = True
+    job = wait_job(client, upload(client, profile="full"))
+    assert_decision(lookup(client, job), "rescan_required", "evidence_incomplete", job["id"])
