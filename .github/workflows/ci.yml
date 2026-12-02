@@ -41,13 +41,15 @@ jobs:
         working-directory: frontend
       - run: bun run format:check && bun run build && bun run test
         working-directory: frontend
-      # Playwright 1.56 needs Node to execute its test runner.
-      - uses: actions/setup-node@v4
-        with: {node-version: '24'}
-      - run: bun run playwright install --with-deps chromium
+      - run: bun --bun playwright install --with-deps --only-shell chromium
         working-directory: frontend
-      - run: bun run test:e2e
+      - name: Run browser tests and verify execution
         working-directory: frontend
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/e2e.json
+        run: |
+          bun run test:e2e --reporter=dot,json
+          bun -e 'const { stats } = await Bun.file("test-results/e2e.json").json(); if (!(stats.expected > 0)) throw new Error("No passing browser tests"); console.log(stats)'
       - uses: actions/upload-artifact@v4
         if: failure()
         with: {name: browser-failure, path: frontend/test-results, retention-days: 7}
@@ -55,9 +57,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: {node-version: '24', cache: npm, cache-dependency-path: docs/package-lock.json}
-      - run: npm ci && npm run build
+      - uses: oven-sh/setup-bun@v2
+        with: {bun-version: '1.4.5'}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-1.4.5-${{ hashFiles('docs/bun.lock') }}
+      - run: bun install --frozen-lockfile && bun run build
         working-directory: docs
   container:
     runs-on: ubuntu-latest

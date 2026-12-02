@@ -16,7 +16,7 @@ Regenerate only when explicitly collecting evidence:
 
 ```sh
 cd frontend
-AAG_CAPTURE_EVIDENCE=1 PLAYWRIGHT_BROWSERS_PATH=/private/tmp/aag-playwright npm run test:e2e -- drafts.spec.ts -g 'test_storage_error_is_visible|test_decided_review_preserves_readonly_draft|same-account expiry flushes'
+AAG_CAPTURE_EVIDENCE=1 bun run test:e2e drafts.spec.ts -g 'test_storage_error_is_visible|test_decided_review_preserves_readonly_draft|same-account expiry flushes'
 ```
 
 Ordinary browser runs do not write this directory.

@@ -9,7 +9,7 @@
 - Maintain ownership checks server-side, independent reviewer qualification, no self-approval, and exact content-scoped exceptions.
 - API key scope is a ceiling: no key management, review decisions or admin operations through API keys.
 - Board feature flag is enforced in both API and UI, disabled in default/stg/prod examples.
-- Validate relevant work using `uv run pytest`, `uv run ruff check backend`, `uv run ruff format --check backend`, and `cd frontend && bun run build && bun run test`. Browser behavior: `bun run test:e2e`. Docs: `cd docs && npm run build`.
+- Validate relevant work using `uv run pytest`, `uv run ruff check backend`, `uv run ruff format --check backend`, and `cd frontend && bun run build && bun run test`. Browser behavior: `bun run test:e2e`. Docs: `cd docs && bun run build`.
 - One process and one replica until durable scheduling/claims replace the in-memory runner. Do not add replicas by changing YAML alone.
 - Deliver changes in small, independently reviewable feature PRs; validate each change and merge only after required checks pass.
 - For every PR that changes UI behavior or appearance, include representative screenshots in the PR description or comments, covering affected states and layouts. Do not expose real user data or secrets in captures.

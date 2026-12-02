@@ -8,7 +8,7 @@
     "dev": "bun --bun vite --host 0.0.0.0",
     "build": "bun --bun tsc -b && bun --bun vite build",
     "test": "bun --bun vitest run",
-    "test:e2e": "node -e \"if (process.versions.bun) throw new Error('Playwright requires Node.js 24 on PATH')\" && playwright test",
+    "test:e2e": "bun --bun playwright test",
     "format": "bun --bun prettier --write src e2e *.ts",
     "format:check": "bun --bun prettier --check src e2e *.ts"
   },
@@ -26,7 +26,7 @@
     "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
-    "@playwright/test": "1.56.1",
+    "@playwright/test": "1.65.2",
     "@tailwindcss/vite": "4.3.3",
     "@types/node": "^24.0.0",
     "@types/react": "^19.2.0",
