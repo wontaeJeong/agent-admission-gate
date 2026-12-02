@@ -65,6 +65,11 @@ RULES = [
 ]
 
 
+def finding_fingerprint(engine, rule, path, line, title):
+    identity = json.dumps([engine, rule, path, line, title], separators=(",", ":"))
+    return hashlib.sha256(identity.encode()).hexdigest()
+
+
 def finding(
     engine,
     rule,
@@ -76,9 +81,8 @@ def finding(
     action="security",
     remediation="",
 ):
-    identity = json.dumps([engine, rule, path, line, title], separators=(",", ":"))
     return {
-        "fingerprint": hashlib.sha256(identity.encode()).hexdigest(),
+        "fingerprint": finding_fingerprint(engine, rule, path, line, title),
         "engine": engine,
         "rule": rule,
         "severity": severity.lower(),

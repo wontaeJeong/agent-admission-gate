@@ -10,7 +10,7 @@ from sqlalchemy import and_, case, func, or_, select
 from .auth import Actor, actor
 from .db import audit, record
 from .expiration_reminders import operational_status
-from .models import APIKey, Audit, ExceptionRule, Usage, User
+from .models import APIKey, Audit, ExceptionRule, FindingExceptionRequest, Usage, User
 from .policy import RULES
 from .schemas import ExceptionRequest, Reason, UserPatch
 
@@ -446,14 +446,17 @@ def exceptions(
 ):
     a.admin()
     with request.app.state.db.session() as s:
-        rows = list(
-            s.scalars(select(ExceptionRule).order_by(ExceptionRule.expires_at.desc()).limit(1000))
+        query = select(ExceptionRule, FindingExceptionRequest.id).outerjoin(
+            FindingExceptionRequest, FindingExceptionRequest.exception_id == ExceptionRule.id
         )
-        if exception and exception not in {row.id for row in rows}:
-            selected = s.get(ExceptionRule, exception)
+        rows = list(
+            s.execute(query.order_by(ExceptionRule.expires_at.desc(), ExceptionRule.id).limit(1000))
+        )
+        if exception and exception not in {rule.id for rule, _ in rows}:
+            selected = s.execute(query.where(ExceptionRule.id == exception)).first()
             if selected is not None:
                 rows.append(selected)
-        return [record(row) for row in rows]
+        return [{**record(rule), "request_id": request_id} for rule, request_id in rows]
 
 
 @router.post("/allowlist", status_code=201)

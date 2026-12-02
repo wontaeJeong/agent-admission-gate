@@ -1,3 +1,4 @@
+import { AdminExceptionRequests } from "./FindingExceptions";
 import { useAccountMutation } from "../accountMutations";
 import { useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
@@ -455,6 +456,7 @@ function Exceptions() {
           </button>
         </form>
       </section>
+      <AdminExceptionRequests onDecision={() => setRefresh((x) => x + 1)} />
       <State {...load}>
         {requested &&
           load.data &&
@@ -475,6 +477,18 @@ function Exceptions() {
                 aria-current={exceptionId === e.id ? "true" : undefined}
               >
                 <div>
+                  {e.request_id && (
+                    <p>
+                      <Link
+                        to={
+                          "/admin?tab=allowlist&request=" +
+                          encodeURIComponent(e.request_id)
+                        }
+                      >
+                        {t("원본 신청", "Origin request")}
+                      </Link>
+                    </p>
+                  )}
                   {exceptionId === e.id && (
                     <p className="notice" role="status">
                       {t("선택한 예외", "Selected exception")}

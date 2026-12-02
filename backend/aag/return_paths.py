@@ -39,16 +39,26 @@ def normalize_return_to(value: str | None) -> str:
             return "/"
         for pattern, allowed in _ROUTES:
             if re.fullmatch(pattern, parsed.path):
-                pairs = parse_qsl(parsed.query)
-                history = re.fullmatch(r"/jobs/[A-Za-z0-9_-]+", parsed.path) and [
-                    v for k, v in pairs if k == "tab"
-                ] == ["history"]
+                pairs = parse_qsl(parsed.query, keep_blank_values=True)
+                tabs = [v for k, v in pairs if k == "tab"]
+                job_path = re.fullmatch(r"/jobs/[A-Za-z0-9_-]+", parsed.path)
+                history = job_path and tabs == ["history"]
+                request_context = (parsed.path == "/admin" and tabs == ["allowlist"]) or (
+                    job_path and tabs == ["findings"] and _specific_finding(pairs)
+                )
+                request_target = request_context and sum(k == "request" for k, _ in pairs) == 1
                 query = urlencode(
                     [
                         (k, v)
                         for k, v in pairs
+                        if v
                         if k in allowed
                         or (history and _history_filter(k, v))
+                        or (
+                            request_target
+                            and k == "request"
+                            and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", v)
+                        )
                         or (parsed.path == "/jobs" and k == "failed_engine" and v in ENGINE_NAMES)
                     ]
                 )
@@ -69,3 +79,15 @@ def _history_filter(key, value):
     if key in {"page", "page_size"} and re.fullmatch(r"[1-9][0-9]{0,8}", value):
         return key == "page" or int(value) <= 100
     return False
+
+
+def _specific_finding(pairs):
+    findings = [v for k, v in pairs if k == "finding"]
+    occurrences = [v for k, v in pairs if k == "occurrence"]
+    return (
+        len(findings) == 1
+        and re.fullmatch(r"[a-f0-9]{64}", findings[0])
+        and len(occurrences) == 1
+        and re.fullmatch(r"0|[1-9][0-9]{0,9}", occurrences[0])
+        and int(occurrences[0]) <= 2**31 - 1
+    )

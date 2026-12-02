@@ -89,3 +89,41 @@ def test_history_filters_only_survive_on_history_tab():
         normalize_return_to("/jobs/j?tab=history&profile=invalid&status=NO&page=0&page_size=101")
         == "/jobs/j?tab=history"
     )
+
+
+@pytest.mark.parametrize(
+    "target,expected",
+    [
+        ("/admin?tab=allowlist&request=abc-123_", "/admin?tab=allowlist&request=abc-123_"),
+        ("/admin?tab=allowlist&request=bad%2Fid", "/admin?tab=allowlist"),
+        ("/admin?tab=allowlist&request=" + "a" * 65, "/admin?tab=allowlist"),
+        ("/admin?tab=users&request=abc", "/admin?tab=users"),
+        ("/admin?tab=allowlist&request=abc&request=def", "/admin?tab=allowlist"),
+    ],
+)
+def test_exception_request_return_target(target, expected):
+    from aag.return_paths import normalize_return_to
+
+    assert normalize_return_to(target) == expected
+
+
+def test_request_target_survives_only_for_specific_finding():
+    from aag.return_paths import normalize_return_to
+
+    fp = "b" * 64
+    context = "/jobs/j?tab=findings&finding=" + fp + "&occurrence=0"
+    assert normalize_return_to(context + "&request=old_1") == context + "&request=old_1"
+    for invalid in [
+        context.replace("tab=findings", "tab=history"),
+        context.replace(fp, "bad"),
+        context.replace("occurrence=0", "occurrence=-1"),
+        context + "&occurrence=1",
+        context + "&finding=" + fp,
+        context + "&request=first",
+        context + "&request=",
+        context + "&finding=",
+        context + "&tab=",
+        context + "&tab=findings",
+    ]:
+        assert "request=" not in normalize_return_to(invalid + "&request=old_1")
+    assert "request=" not in normalize_return_to(context + "&request=abc%2Fbad")

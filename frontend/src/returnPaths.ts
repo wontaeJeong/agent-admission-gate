@@ -69,7 +69,22 @@ export function normalizeReturnTo(value: string | null | undefined): string {
       parsed.searchParams.get("tab") === "history";
     for (const [key, val] of parsed.searchParams) {
       if (
-        (route[1].includes(key) || (history && historyFilter(key, val))) &&
+        (route[1].includes(key) ||
+          (history && historyFilter(key, val)) ||
+          (key === "request" &&
+            validExceptionLink(path, parsed.searchParams)) ||
+          (path === "/jobs" &&
+            key === "failed_engine" &&
+            [
+              "builtin",
+              "skill",
+              "mcp",
+              "syft",
+              "grype",
+              "grant",
+              "osv",
+              "llm",
+            ].includes(val))) &&
         val
       )
         query.append(key, val);
@@ -91,4 +106,19 @@ function historyFilter(key: string, value: string): boolean {
   if (["page", "page_size"].includes(key) && /^[1-9][0-9]{0,8}$/.test(value))
     return key === "page" || Number(value) <= 100;
   return false;
+}
+
+function validExceptionLink(path: string, params: URLSearchParams): boolean {
+  const only = (key: string) =>
+    params.getAll(key).length === 1 ? params.get(key) || "" : "";
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(only("request"))) return false;
+  if (path === "/admin") return only("tab") === "allowlist";
+  const occurrence = only("occurrence");
+  return (
+    /^\/jobs\/[A-Za-z0-9_-]+$/.test(path) &&
+    only("tab") === "findings" &&
+    /^[a-f0-9]{64}$/.test(only("finding")) &&
+    /^(0|[1-9][0-9]{0,9})$/.test(occurrence) &&
+    Number(occurrence) <= 2147483647
+  );
 }
