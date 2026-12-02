@@ -4,6 +4,7 @@ import hashlib
 import json
 import tempfile
 import time
+from collections import defaultdict
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -11,7 +12,7 @@ from sqlalchemy import select
 
 from . import __version__, llm
 from .db import audit, record
-from .models import ExceptionRule, Job, uid
+from .models import ExceptionRule, Job, ScanExceptionApplication, uid
 from .notifications import notify_terminal
 from .policy import builtin_scan, decide, finding
 from .scan_recovery import TERMINAL_STATUSES, scan_recovery
@@ -250,10 +251,14 @@ class ScanService:
                                     ExceptionRule.expires_at > time.time(),
                                 )
                             ).all()
+                            rule_ids = defaultdict(list)
+                            for rule in exceptions:
+                                rule_ids[rule.fingerprint].append(rule.id)
+                            applied = set()
                             for f in result["findings"]:
-                                f["suppressed"] = any(
-                                    e.fingerprint == f["fingerprint"] for e in exceptions
-                                )
+                                matches = rule_ids.get(f["fingerprint"], ())
+                                f["suppressed"] = bool(matches)
+                                applied.update(matches)
                             verdict = decide(result["findings"], result["engines"])
                             row = s.get(Job, job_id)
                             if row.status != "RUNNING":
@@ -264,6 +269,10 @@ class ScanService:
                                 verdict,
                             )
                             row.result, row.completed_at = result, time.time()
+                            s.add_all(
+                                ScanExceptionApplication(job_id=row.id, exception_id=rule_id)
+                                for rule_id in applied
+                            )
                             index_job_findings(s, row)
                             audit(
                                 s,

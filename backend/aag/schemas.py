@@ -1,6 +1,14 @@
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictInt, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    StrictInt,
+    StringConstraints,
+    model_validator,
+)
 
 
 class Login(BaseModel):
@@ -124,3 +132,17 @@ class ReviewChange(ReviewClaim):
 
 class ReviewFollowUp(ReviewChange):
     new_job_id: str = Field(min_length=1, max_length=64)
+
+
+class FindingExceptionSubmission(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
+    occurrence: StrictInt = Field(ge=0, le=2**31 - 1)
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=4000)]
+    expires_at: float = Field(strict=True, allow_inf_nan=False)
+
+
+class FindingExceptionDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    decision: Literal["approved", "rejected"]
+    reason: str = Field(min_length=5, max_length=4000)

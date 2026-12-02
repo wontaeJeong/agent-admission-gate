@@ -16,6 +16,7 @@ from .mcp_server import build_mcp
 from .models import Usage, User
 from .routes_admin import router as admin_router
 from .routes_boards import router as boards_router
+from .routes_exception_requests import router as exception_requests_router
 from .routes_identity import oidc_callback
 from .routes_identity import router as identity_router
 from .routes_metrics import router as metrics_router
@@ -163,6 +164,7 @@ def create_app(settings=None):
     for router in (
         identity_router,
         scans_router,
+        exception_requests_router,
         search_router,
         admin_router,
         metrics_router,

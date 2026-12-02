@@ -391,3 +391,44 @@ class MaintenanceRun(Base):
             "scanned >= 0 AND emitted >= 0 AND skipped >= 0", name="maintenance_counts"
         ),
     )
+
+
+class FindingExceptionRequest(Base):
+    __tablename__ = "exception_requests"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=uid)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    origin_job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id"))
+    source: Mapped[str] = mapped_column(Text)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    evidence_digest: Mapped[str] = mapped_column(String(64))
+    occurrence: Mapped[int] = mapped_column(Integer)
+    reason: Mapped[str] = mapped_column(Text)
+    expires_at: Mapped[float] = mapped_column(Float)
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    created_at: Mapped[float] = mapped_column(Float, default=time.time)
+    decided_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    decision_reason: Mapped[str | None] = mapped_column(Text)
+    decided_at: Mapped[float | None] = mapped_column(Float)
+    exception_id: Mapped[str | None] = mapped_column(ForeignKey("exceptions.id"), unique=True)
+    __table_args__ = (
+        Index("ix_exception_requests_origin_created", "origin_job_id", "created_at", "id"),
+        Index("ix_exception_requests_created", "created_at", "id"),
+        Index(
+            "uq_exception_requests_pending",
+            "origin_job_id",
+            "fingerprint",
+            "occurrence",
+            unique=True,
+            sqlite_where=text("status = 'pending'"),
+            postgresql_where=text("status = 'pending'"),
+        ),
+    )
+
+
+class ScanExceptionApplication(Base):
+    __tablename__ = "scan_exception_applications"
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id"), primary_key=True)
+    exception_id: Mapped[str] = mapped_column(
+        ForeignKey("exceptions.id"), primary_key=True, index=True
+    )

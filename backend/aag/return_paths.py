@@ -40,15 +40,24 @@ def normalize_return_to(value: str | None) -> str:
         for pattern, allowed in _ROUTES:
             if re.fullmatch(pattern, parsed.path):
                 pairs = parse_qsl(parsed.query)
-                history = re.fullmatch(r"/jobs/[A-Za-z0-9_-]+", parsed.path) and [
-                    v for k, v in pairs if k == "tab"
-                ] == ["history"]
+                tabs = [v for k, v in pairs if k == "tab"]
+                history = re.fullmatch(r"/jobs/[A-Za-z0-9_-]+", parsed.path) and tabs == ["history"]
+                allowlist_request = (
+                    parsed.path == "/admin"
+                    and tabs == ["allowlist"]
+                    and sum(k == "request" for k, _ in pairs) == 1
+                )
                 query = urlencode(
                     [
                         (k, v)
                         for k, v in pairs
                         if k in allowed
                         or (history and _history_filter(k, v))
+                        or (
+                            allowlist_request
+                            and k == "request"
+                            and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", v)
+                        )
                         or (parsed.path == "/jobs" and k == "failed_engine" and v in ENGINE_NAMES)
                     ]
                 )

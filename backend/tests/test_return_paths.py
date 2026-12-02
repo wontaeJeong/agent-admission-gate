@@ -89,3 +89,19 @@ def test_history_filters_only_survive_on_history_tab():
         normalize_return_to("/jobs/j?tab=history&profile=invalid&status=NO&page=0&page_size=101")
         == "/jobs/j?tab=history"
     )
+
+
+@pytest.mark.parametrize(
+    "target,expected",
+    [
+        ("/admin?tab=allowlist&request=abc-123_", "/admin?tab=allowlist&request=abc-123_"),
+        ("/admin?tab=allowlist&request=bad%2Fid", "/admin?tab=allowlist"),
+        ("/admin?tab=allowlist&request=" + "a" * 65, "/admin?tab=allowlist"),
+        ("/admin?tab=users&request=abc", "/admin?tab=users"),
+        ("/admin?tab=allowlist&request=abc&request=def", "/admin?tab=allowlist"),
+    ],
+)
+def test_exception_request_return_target(target, expected):
+    from aag.return_paths import normalize_return_to
+
+    assert normalize_return_to(target) == expected
