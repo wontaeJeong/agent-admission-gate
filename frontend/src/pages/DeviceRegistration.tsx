@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useAccountMutation } from "../accountMutations";
 import { APIError, timestamp } from "../api";
 import { Badge, CopyButton } from "../components";
-import { useText } from "../context";
+import { useApp, useText } from "../context";
 
 type Client = {
   id: string;
@@ -24,6 +24,7 @@ export function DeviceRegistration({
   onError: (message: string) => void;
 }) {
   const t = useText();
+  const { user, reconcileSession } = useApp();
   const send = useAccountMutation();
   const [preview, setPreview] = useState<{
     count: number;
@@ -51,6 +52,10 @@ export function DeviceRegistration({
       onError("");
       refresh();
     } catch (error) {
+      if (error instanceof APIError && error.status === 409) {
+        reconcileSession(user.id);
+        return;
+      }
       onError((error as Error).message);
     } finally {
       setBusy(false);
@@ -74,9 +79,17 @@ export function DeviceRegistration({
           `Revoked ${result.revoked_count} active keys.`,
         ),
       );
+      refresh();
     } catch (error) {
+      const changed =
+        error instanceof APIError && error.code === "device_key_set_changed";
+      if (error instanceof APIError && error.status === 409 && !changed) {
+        reconcileSession(user.id);
+        return;
+      }
+      if (changed) refresh();
       onError(
-        error instanceof APIError && error.status === 409
+        changed
           ? t(
               "활성 키가 변경되었습니다. 최신 범위를 확인한 뒤 다시 선택하세요.",
               "The active keys changed. Review the refreshed scope before confirming.",
@@ -84,14 +97,13 @@ export function DeviceRegistration({
           : error instanceof APIError && error.status < 500
             ? error.message
             : t(
-                "회수 결과를 확인할 수 없습니다. 최신 키 수를 확인하세요.",
-                "The revocation outcome is unknown. Check the latest key count.",
+                "회수 결과를 확인할 수 없습니다. 페이지를 새로고침해 최신 키 수를 확인하세요.",
+                "The revocation outcome is unknown. Reload the page to check the latest key count.",
               ),
       );
     } finally {
       setPreview(null);
       setBusy(false);
-      refresh();
     }
   }
   return (

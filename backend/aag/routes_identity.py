@@ -387,7 +387,13 @@ def revoke_client_keys(
         if not secrets.compare_digest(
             data.preview_token, key_preview(client_id, [k.id for k in keys])
         ):
-            raise HTTPException(409, "Active keys changed; refresh before confirming")
+            raise HTTPException(
+                409,
+                {
+                    "code": "device_key_set_changed",
+                    "message": "Active keys changed; refresh before confirming",
+                },
+            )
         for key in keys:
             key.revoked_at = now
             audit(s, a.id, "key.revoke", key.id, client_id=client_id, reason=data.reason)

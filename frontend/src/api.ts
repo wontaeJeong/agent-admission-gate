@@ -4,6 +4,7 @@ export class APIError extends Error {
   constructor(
     public status: number,
     message: string,
+    public readonly code?: string,
   ) {
     super(message);
   }
@@ -90,6 +91,7 @@ export async function api<T = any>(
           : typeof data?.detail?.message === "string"
             ? data.detail.message
             : `HTTP ${response.status}`,
+      typeof data?.detail?.code === "string" ? data.detail.code : undefined,
     );
   if (unreadable) throw new APIResponseError();
   return data;

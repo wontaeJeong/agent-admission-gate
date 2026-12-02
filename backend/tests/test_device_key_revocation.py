@@ -162,7 +162,9 @@ def test_preview_binds_exact_keys_and_replay_spares_new_issuance(client):
         ).status_code
         == 200
     )
-    assert revoke(client, app_id, original["key_preview_token"]).status_code == 409
+    conflict = revoke(client, app_id, original["key_preview_token"])
+    assert conflict.status_code == 409
+    assert conflict.json()["detail"]["code"] == "device_key_set_changed"
     assert key_status(client, second["access_token"]) == 200
     current = summary(client, app_id)
     assert current["active_key_count"] == original["active_key_count"] == 1

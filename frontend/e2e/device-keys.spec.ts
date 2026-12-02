@@ -16,6 +16,25 @@ async function capture(page: Page, name: string) {
     animations: "disabled",
   });
 }
+async function issue(page: Page, origin: string, client_id: string) {
+  const headers = { Origin: origin, "X-AAG-Account": "a1-alice" };
+  const grant = await page.request.post(origin + "/api/device/authorize", {
+    data: { client_id },
+  });
+  expect(grant.status()).toBe(200);
+  const { user_code, device_code } = await grant.json();
+  const decision = await page.request.post(origin + "/api/device/decision", {
+    headers,
+    data: { user_code, approve: true },
+  });
+  expect(decision.status()).toBe(200);
+  const token = await page.request.post(origin + "/api/device/token", {
+    data: { client_id, device_code },
+  });
+  expect(token.status()).toBe(200);
+  return (await token.json()).access_token as string;
+}
+
 test("registration owner previews exact active keys before bulk revocation", async ({
   page,
 }) => {
@@ -36,24 +55,7 @@ test("registration owner previews exact active keys before bulk revocation", asy
     });
     expect(registered.status()).toBe(201);
     const client_id = (await registered.json()).id;
-    async function issue() {
-      const grant = await page.request.post(origin + "/api/device/authorize", {
-        data: { client_id },
-      });
-      expect(grant.status()).toBe(200);
-      const { user_code, device_code } = await grant.json();
-      const decision = await page.request.post(
-        origin + "/api/device/decision",
-        { headers, data: { user_code, approve: true } },
-      );
-      expect(decision.status()).toBe(200);
-      const token = await page.request.post(origin + "/api/device/token", {
-        data: { client_id, device_code },
-      });
-      expect(token.status()).toBe(200);
-      return (await token.json()).access_token as string;
-    }
-    const key = await issue();
+    const key = await issue(page, origin, client_id);
     async function authenticate() {
       return (
         await page.request.get(origin + "/api/scans", {
@@ -68,7 +70,7 @@ test("registration owner previews exact active keys before bulk revocation", asy
     await card.getByRole("button", { name: "Review key revocation" }).click();
     await expect(card).toContainText("1 active key");
     await capture(page, "preview");
-    await issue();
+    await issue(page, origin, client_id);
     await card
       .getByLabel("Reason for revocation")
       .fill("Synthetic connector retirement");
@@ -91,6 +93,64 @@ test("registration owner previews exact active keys before bulk revocation", asy
     expect(await authenticate()).toBe(401);
     await capture(page, "revoked-mobile");
   } finally {
+    await fixture.stop();
+  }
+});
+test("changed cookie reconciles account before loading another registration list", async ({
+  page,
+  browser,
+}) => {
+  const fixture = await startOidcFixture({ keyReplacement: true });
+  const origin = fixture.origin;
+  const other = await browser.newContext({ ignoreHTTPSErrors: true });
+  try {
+    const alice = page;
+    const bob = await other.newPage();
+    await other.addCookies([
+      { name: "oidc_test_account", value: "bob", url: origin },
+    ]);
+    for (const [tab, owner] of [
+      [alice, "alice"],
+      [bob, "bob"],
+    ] as const) {
+      await tab.addInitScript(() => localStorage.setItem("aag-lang", "en"));
+      await tab.goto(origin + "/device-clients");
+      await tab.getByRole("link", { name: /SSO/ }).click();
+      await expect(
+        tab.getByRole("button", { name: "Account menu: " + owner }),
+      ).toBeVisible();
+      const response = await tab.request.post(origin + "/api/device-clients", {
+        headers: { Origin: origin, "X-AAG-Account": "a1-" + owner },
+        data: { name: owner + " connector" },
+      });
+      expect(response.status()).toBe(201);
+      if (owner === "alice")
+        await issue(tab, origin, (await response.json()).id);
+    }
+    await alice.reload();
+    const card = alice.getByRole("article", { name: "alice connector" });
+    await card.getByRole("button", { name: "Review key revocation" }).click();
+    await card
+      .getByLabel("Reason for revocation")
+      .fill("Synthetic account switch");
+    await alice.context().addCookies(await other.cookies());
+    const reads: string[] = [];
+    alice.on("request", (req) => {
+      if (req.method() === "GET") reads.push(new URL(req.url()).pathname);
+    });
+    await card.getByRole("button", { name: "Confirm revocation" }).click();
+    await expect(
+      alice.getByRole("button", { name: "Account menu: bob" }),
+    ).toBeVisible();
+    await expect(
+      alice.getByRole("article", { name: "bob connector" }),
+    ).toBeVisible();
+    expect(reads.indexOf("/api/auth/me")).toBeGreaterThanOrEqual(0);
+    expect(reads.indexOf("/api/device-clients")).toBeGreaterThan(
+      reads.indexOf("/api/auth/me"),
+    );
+  } finally {
+    await other.close();
     await fixture.stop();
   }
 });
