@@ -36,6 +36,12 @@ aag get SCAN_ID
 
 CLI는 완료된 비허용 판정에 exit code 2, 실행 실패·취소에 1을 반환합니다. 무기한 API 응답을 기다리지 않도록 요청 timeout과 서버 검사 전체 timeout을 적용합니다.
 
+## CLI 검사 대기
+
+`aag scan https://github.com/example/project.git --wait` 또는 `aag upload package.zip --wait`는 검사가 끝날 때까지 기다린 뒤 결과 JSON을 출력합니다. 대기 없이 제출하면 접수 응답의 `id`로 나중에 `aag wait <scan-id>`를 실행할 수 있습니다. 이 명령은 기존 검사만 조회합니다.
+
+CI에서 대기 명령의 종료 코드는 완료된 검사의 최종 판정(`effective_verdict`)이 ALLOW이면 0, REVIEW·BLOCK이면 2입니다. 실패·취소는 1입니다. 비동기 제출의 종료 코드 0은 접수 성공을 뜻합니다.
+
 ## 기존 키 교체 준비
 
 API 키 화면에서 **새 키로 교체 준비 (Prepare replacement key)**를 선택하면 서버에서 현재 계정과 발급 가능 상태, 해당 키를 다시 확인하고 이름·권한만 발급 폼에 채웁니다. 만료 기간은 별도로 선택합니다. 발급·폐기 권한은 기존 서버 API에서 다시 검사합니다.
