@@ -582,3 +582,4 @@
 - 브라우저 설치 중 Playwright가 공유 캐시에서 다른 버전의 Chromium 두 개를 정리했다. 해당 버전을 다시 설치했다. 격리된 워크트리에서 브라우저를 준비할 때는 전용 캐시 또는 `PLAYWRIGHT_SKIP_BROWSER_GC=1`을 사용한다.
 - CI 파일이 포함된 브랜치의 HTTPS 푸시는 OAuth 연결의 `workflow` 권한 부재로 거절됐다. 같은 저장소에 설정된 SSH 연결을 확인했다. 워크플로 변경을 전달할 때는 해당 파일을 쓸 수 있는 기존 인증 경로를 사용한다.
 - Playwright 1.65.2에서는 Bun으로 기존 Chromium 테스트 201개를 실행할 수 있어 Node 우회를 제거했다. CI는 Playwright의 JSON 보고서를 읽어 실제로 통과한 테스트가 있는지 확인한다. 전체 Chromium을 설치하다 디스크가 가득 찬 뒤에는 이 스위트가 실행하는 headless shell만 설치해 검증했다.
+- 문서 개발 서버 점검에서 시작 명령의 종료를 서버 종료로 잘못 판단했다. 이 환경의 Astro는 서버를 백그라운드에 띄우고 CLI를 종료했다. `astro dev status`에 나온 주소와 `astro preview` 주소에서 실제 문서의 HTTP 200 응답을 확인한 뒤 서버를 종료했다. 개발 서버 검증은 CLI 수명 대신 문서 응답을 기준으로 한다.
