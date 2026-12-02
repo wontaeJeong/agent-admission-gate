@@ -101,6 +101,7 @@ export const sendAsAccount = <T = any>(
   body: unknown,
   accountId: string,
   method = "POST",
+  idempotencyKey?: string,
 ): Promise<T> => {
   if (sessionCoordinator.capture().accountId !== accountId)
     return Promise.reject(
@@ -109,7 +110,10 @@ export const sendAsAccount = <T = any>(
   return api<T>(path, {
     method,
     body: body instanceof FormData ? body : JSON.stringify(body),
-    headers: { "X-AAG-Account": accountId },
+    headers: {
+      "X-AAG-Account": accountId,
+      ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+    },
   });
 };
 export type User = {

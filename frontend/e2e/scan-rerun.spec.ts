@@ -159,7 +159,7 @@ test("snapshot retries stored target, keeps PAT private, and checks latest after
     .click();
   await expect(
     page.getByText(
-      "Latest scans checked. Review the list before submitting again.",
+      "Latest scans checked. Submit unchanged inputs again to recover the original scan ID.",
       { exact: true },
     ),
   ).toBeVisible();

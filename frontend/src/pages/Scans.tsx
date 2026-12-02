@@ -363,6 +363,7 @@ function NewScanForm({
   const [checked, setChecked] = useState<Job[] | null>(null);
   const [checking, setChecking] = useState(false);
   const receipt = useRef<ReturnType<typeof draft.beginSubmission> | null>(null);
+  const submissionKey = useRef("");
   async function checkLatest() {
     if (!receipt.current || checking) return;
     const submitted = receipt.current;
@@ -387,6 +388,9 @@ function NewScanForm({
     if (pending.current || draft.locked || uncertain) return;
     pending.current = true;
     const submission = draft.beginSubmission();
+    if (submission.version !== receipt.current?.version) {
+      submissionKey.current = crypto.randomUUID();
+    }
     receipt.current = submission;
     const fields = submission.fields;
     const form = e.currentTarget,
@@ -398,27 +402,37 @@ function NewScanForm({
       let result: Job;
       if (fields.type === "git") {
         const credential = String(data.get("credential") || "");
-        result = await send("/scans", {
-          url: fields.url,
-          ref: linked && snapshot ? null : fields.ref || null,
-          profile: fields.profile,
-          force_rescan: !!fields.force,
-          ...(linked && origin
-            ? {
-                origin_job_id: origin.id,
-                rerun_mode: mode,
-                ...(snapshot ? { target_commit: snapshot } : {}),
-              }
-            : {}),
-          ...(credential ? { credential } : {}),
-        });
+        result = await send(
+          "/scans",
+          {
+            url: fields.url,
+            ref: linked && snapshot ? null : fields.ref || null,
+            profile: fields.profile,
+            force_rescan: !!fields.force,
+            ...(linked && origin
+              ? {
+                  origin_job_id: origin.id,
+                  rerun_mode: mode,
+                  ...(snapshot ? { target_commit: snapshot } : {}),
+                }
+              : {}),
+            ...(credential ? { credential } : {}),
+          },
+          "POST",
+          submissionKey.current,
+        );
       } else {
         const upload = new FormData();
         upload.set("file", data.get("file") as File);
         upload.set("profile", String(fields.profile));
         upload.set("force_rescan", String(!!fields.force));
         if (linked && origin) upload.set("origin_job_id", origin.id);
-        result = await send("/scans/upload", upload);
+        result = await send(
+          "/scans/upload",
+          upload,
+          "POST",
+          submissionKey.current,
+        );
       }
       requireResourceIdentity(result);
       if (!draft.markSubmitted(submission)) return;
@@ -552,8 +566,8 @@ function NewScanForm({
                 <section className="notice" role="status">
                   <p>
                     {t(
-                      "최신 검사를 확인했습니다. 다시 제출하기 전에 목록을 검토하세요.",
-                      "Latest scans checked. Review the list before submitting again.",
+                      "최신 검사를 확인했습니다. 입력을 그대로 다시 제출하면 최초 검사 ID를 받습니다.",
+                      "Latest scans checked. Submit unchanged inputs again to recover the original scan ID.",
                     )}
                   </p>
                   {checked.map((job) => (

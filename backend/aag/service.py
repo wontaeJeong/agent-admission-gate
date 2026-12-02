@@ -11,12 +11,13 @@ from sqlalchemy import select
 
 from . import __version__, llm
 from .db import audit, record
-from .models import ExceptionRule, Job
+from .models import ExceptionRule, Job, uid
 from .notifications import notify_terminal
 from .policy import builtin_scan, decide, finding
 from .scanners import external
 from .search_index import index_job_findings
 from .sources import SourceError, clone, content_hash, extract_zip, validate_git_url
+from .submissions import prior_receipt, reserve_receipt, submission_identity
 
 TERMINAL = {"COMPLETED", "FAILED", "CANCELLED"}
 
@@ -58,12 +59,23 @@ class ScanService:
         upload_profile="static",
         upload_force=False,
         upload_origin_job_id=None,
+        idempotency_key=None,
     ):
         actor.scope("scan:write")
-        if len(self.tasks) >= self.settings.queue_capacity or (
-            upload and self.upload_bytes + len(upload) > self.settings.max_extracted_bytes
-        ):
-            raise HTTPException(429, "Scan queue is full", headers={"Retry-After": "10"})
+        identity = None
+        if idempotency_key is not None:
+            identity = submission_identity(
+                idempotency_key,
+                request,
+                upload,
+                filename,
+                upload_profile,
+                upload_force,
+                upload_origin_job_id,
+            )
+            with self.db.session() as s:
+                if existing := prior_receipt(s, actor.id, identity):
+                    return existing
         if request:
             try:
                 url = await asyncio.to_thread(
@@ -71,7 +83,14 @@ class ScanService:
                 )
             except ValueError as e:
                 raise HTTPException(422, str(e)) from e
+        job_id = uid()
         with self.db.session.begin() as s:
+            if identity and (existing := reserve_receipt(s, actor.id, identity, job_id)):
+                return existing
+            if len(self.tasks) >= self.settings.queue_capacity or (
+                upload and self.upload_bytes + len(upload) > self.settings.max_extracted_bytes
+            ):
+                raise HTTPException(429, "Scan queue is full", headers={"Retry-After": "10"})
             origin_id = request.origin_job_id if request else upload_origin_job_id
             source_type = "git" if request else "upload"
             origin = s.get(Job, origin_id) if origin_id else None
@@ -83,6 +102,7 @@ class ScanService:
                 if request and origin.source != url:
                     raise HTTPException(422, "Origin repository differs")
             job = Job(
+                id=job_id,
                 owner_id=actor.id,
                 source=url if request else Path(filename or "upload.zip").name[:200],
                 source_type=source_type,

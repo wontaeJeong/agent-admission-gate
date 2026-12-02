@@ -40,6 +40,7 @@ title: 요구사항 추적과 검증 범위
 | 사이드바/라우트/9개 상세 탭 | App.tsx, Scans.tsx | 브라우저 탐색·모바일 overflow·실 데이터 |
 | 사용자 설정·표시 이름 | routes_profile.py, AccountSettings.tsx | 본인 세션 전용·계정/감사 식별자와 분리, 이름 저장/초기화·이름 소유자 격리, 브라우저 로컬 화면 설정 구분 |
 | 역할별 대시보드/Recharts | Dashboard.tsx, routes_metrics.py | UTC zero-fill, 7/14/30/90, role scope |
+| Git·ZIP 접수 중복 방지 | ScanSubmission, ScanService.submit, CLI 및 웹 복구 | 소유자+키 원자 예약, 요청 해시 충돌 409, SQLite/PostgreSQL 동시 제출, 응답 유실과 CLI·웹 재전송 검증. additive migration a401a401a401 |
 | CLI 검사 대기 | cli.scan/upload/wait, show_scan | test_cli_wait의 Git·ZIP·기존 ID 공통 종료 코드, 비동기 제출 시 단일 POST |
 | API·토큰 사용량/CSV | Usage, routes_metrics.py | REST/MCP HTTP 요청과 이전 부분 MCP 도구 호출 구분, 역할 범위, onprem/bedrock/systemone 분리, null와 0 구분 |
 | 공지/VOC/내부 검토 | routes_boards.py, Boards.tsx | Markdown XSS, visibility, revision conflict, 읽음/상태/고정 |

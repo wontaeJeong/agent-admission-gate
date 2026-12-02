@@ -2,6 +2,7 @@ import json
 import os
 import re
 import time
+import uuid
 from pathlib import Path
 
 import httpx
@@ -48,6 +49,32 @@ def show_scan(c, response, wait):
         raise typer.Exit(2)
 
 
+def submit_with_key(post, key):
+    key = key if key is not None else uuid.uuid4().hex
+    if not re.fullmatch(r"[A-Za-z0-9._~-]{1,128}", key):
+        raise typer.BadParameter("Invalid idempotency key")
+    for attempt in range(2):
+        try:
+            response = post({"Idempotency-Key": key})
+            if response.is_server_error:
+                continue
+            response.raise_for_status()
+            receipt = response.json()
+            if isinstance(receipt, dict) and isinstance(receipt.get("id"), str):
+                if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", receipt["id"]) and receipt.get(
+                    "status"
+                ) in ("PENDING", "RUNNING", "COMPLETED", "FAILED", "CANCELLED"):
+                    return response
+        except httpx.HTTPStatusError:
+            if attempt == 0:
+                raise
+            break
+        except (httpx.TransportError, ValueError):
+            continue
+    typer.echo(f"Submission unconfirmed. Retry with --idempotency-key {key}", err=True)
+    raise typer.Exit(1)
+
+
 @app.command()
 def scan(
     url: str,
@@ -55,25 +82,35 @@ def scan(
     ref: str | None = None,
     wait: bool = False,
     force: bool = False,
+    idempotency_key: str | None = None,
 ):
     """Scan an HTTPS Git repository. Exit 2 for REVIEW/BLOCK, 1 for failure."""
     with client() as c:
-        r = c.post(
-            "/api/scans", json={"url": url, "profile": profile, "ref": ref, "force_rescan": force}
+        body = {"url": url, "profile": profile, "ref": ref, "force_rescan": force}
+        response = submit_with_key(
+            lambda headers: c.post("/api/scans", json=body, headers=headers), idempotency_key
         )
-        show_scan(c, r, wait)
+        show_scan(c, response, wait)
 
 
 @app.command()
-def upload(path: Path, profile: str = "static", wait: bool = False):
+def upload(
+    path: Path, profile: str = "static", wait: bool = False, idempotency_key: str | None = None
+):
     """Submit a ZIP archive and optionally wait for its verdict."""
     with client() as c:
         with path.open("rb") as f:
-            response = c.post(
-                "/api/scans/upload",
-                files={"file": (path.name, f, "application/zip")},
-                data={"profile": profile},
-            )
+
+            def post(headers):
+                f.seek(0)
+                return c.post(
+                    "/api/scans/upload",
+                    files={"file": (path.name, f, "application/zip")},
+                    data={"profile": profile},
+                    headers=headers,
+                )
+
+            response = submit_with_key(post, idempotency_key)
         show_scan(c, response, wait)
 
 

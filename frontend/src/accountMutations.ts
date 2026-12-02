@@ -6,6 +6,10 @@ import { useApp } from "./context";
 export function useAccountMutation() {
   const { user } = useApp();
   const [ownerId] = useState(user.id);
-  return <T = any>(path: string, body: unknown, method = "POST") =>
-    sendAsAccount<T>(path, body, ownerId, method);
+  return <T = any>(
+    path: string,
+    body: unknown,
+    method = "POST",
+    idempotencyKey?: string,
+  ) => sendAsAccount<T>(path, body, ownerId, method, idempotencyKey);
 }
