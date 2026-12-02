@@ -59,3 +59,53 @@ API 키 화면에서 **새 키로 교체 준비 (Prepare replacement key)**를 �
 3. 도구 반영을 확인한 후 이전 키의 **폐기 (Revoke)**를 선택하고 사유를 입력하세요. 자동 폐기나 기존 키의 자동 연장은 제공하지 않습니다.
 
 응답이 유실되어 발급 여부가 불명확하면 **현재 키 목록 확인 (Check current keys)**으로 서버 목록을 확인합니다. 자동으로 발급 요청을 재전송하지 않습니다. 이미 발급되었지만 원문을 받지 못한 키는 사용할 수 없으므로 별도로 폐기하고, 필요하면 명시적으로 새 키를 발급하세요. 발급이 비활성화되거나 SSO 계정·그룹 확인이 불가능한 상태에서는 교체 준비로 제한을 우회할 수 없습니다.
+
+## 현재 반입 가능 여부 조회
+
+MCP 마켓이나 CI는 `GET /api/admission`에 소스 유형(`git` 또는 `upload`), 검사에 저장된 소스 식별자(`source`), 추출한 소스 내용의 SHA256(`content_hash`), 요구 프로필(`static` 또는 `full`)을 전달합니다. ZIP 파일 자체의 SHA256과 추출한 내용의 해시는 서로 다른 값입니다. 조회는 과거 검사나 사람의 결정을 변경하지 않습니다.
+
+아래 CI 예시는 HTTP 오류, 잘못된 응답, 근거 검사 누락, 재검사 필요 또는 차단 상태에서 실패합니다. 같은 CI 계정의 `scan:read` 키를 사용하고 키 원문은 비밀 저장소에서 주입하세요.
+
+```bash
+set -euo pipefail
+curl --silent --show-error --fail --get "$AAG_URL/api/admission" \
+  -H "Authorization: Bearer $AAG_API_KEY" \
+  --data-urlencode "source_type=upload" \
+  --data-urlencode "source=$AAG_SOURCE" \
+  --data-urlencode "content_hash=$AAG_CONTENT_HASH" \
+  --data-urlencode "profile=full" |
+  jq -es 'length == 1 and (.[0] |
+    .status == "usable" and
+    (.reasons == ["current_evidence"] or .reasons == ["review_approved"]) and
+    (.evidence_scan_id | type == "string" and test("^[0-9a-f]{32}$")))'
+```
+
+| 상태 | 호출자의 처리 |
+| --- | --- |
+| `usable` | 응답의 `evidence_scan_id`로 허용 근거를 확인합니다. |
+| `rescan_required` | `reasons`를 확인하고 필요한 프로필로 재검사합니다. |
+| `blocked` | 반입을 중단하고 권한 범위 내의 근거 검사와 차단 사유를 확인합니다. |
+
+### 근거를 선택하는 기준
+
+기본 조회 범위는 인증한 계정입니다. 대화형 관리자·검토자는 권한이 있는 소유자를 `owner_id`로 지정할 수 있습니다. API 키로는 본인 소유 범위만 조회합니다. 다른 프로필의 결과는 요구 프로필의 허용 근거로 사용하지 않습니다.
+
+같은 소유자·소스·내용·프로필의 실제 검사 중 엔진 실행 시각이 가장 최근인 결과를 기준으로 합니다. 더 최근에 실패했거나 원본 시각을 확인할 수 없는 시도는 이전 허용 결과로 되돌아가는 것을 막습니다. 실제 검사 시각이 같은 복수 결과는 차단, 재검사 필요, 사용 가능 순서로 판단합니다.
+
+캐시 사본은 원본의 유효기간을 연장하거나 새 허용 근거가 될 수 없습니다. 선택된 원본과 연결된 사본에서 더 제한적인 판정이나 거절 결정이 확인되면 함께 반영합니다. 이후 새 예외를 등록해 위험을 허용하려면 **기존 캐시를 사용하지 않고 다시 검사**를 선택해 새로운 근거를 만드세요.
+
+판정에 사용한 정책 버전과 엔진 revision을 현행 설정과 비교하고, 필수 엔진 완료와 실제 검사 시각 기준 TTL을 확인합니다. 예외로 억제한 발견은 검사 당시 실제 적용한 규칙 중 범위가 같고 현재 유효한 규칙이 있어야 합니다. 사후에 만든 규칙이나 적용 이력이 없는 과거 억제 기록은 허용 근거가 되지 않습니다. 검토 승인에 의존하는 경우 원본 검사의 승인 결정, 독립 검토자 자격과 유효 판정도 일치해야 합니다.
+
+새 검사에는 소스와 프로필을 기준으로 실행해야 할 엔진별 횟수가 기록됩니다. 같은 종류의 Skill/MCP 파일이 여러 개면 각각 포함합니다. 조회 시 실제 실행 건수와 대조하며, Full은 저장된 SBOM과 Syft·Grant가 집계한 패키지 수도 확인합니다. 예상 실행 횟수가 기록되기 전의 검사와 그 캐시 사본은 엔진을 다시 실행해 새 근거를 만들어야 합니다.
+
+내장 엔진·Syft·Grype·Grant는 검사에 저장된 도구 버전을 확인합니다. Grype는 사용한 취약점 DB의 근거도 확인합니다. OSV와 Cisco 도구는 개별 버전을 보고하지 않을 수 있으므로 실제 실행 완료와 설정된 엔진 revision을 확인합니다. 운영자가 도구나 DB를 갱신하면 엔진 revision도 갱신해야 합니다.
+
+| 대표 사유(`reasons`) | 의미 |
+| --- | --- |
+| `current_evidence`, `review_approved` | 현재 검사 근거 또는 원본에 대한 유효한 승인과 일치합니다. |
+| `policy_block`, `review_rejected`, `review_required` | 위험 발견, 거절 결정 또는 필요한 사람의 판단 때문에 사용할 수 없습니다. |
+| `no_evidence`, `profile_mismatch` | 조회 범위에 일치하는 근거가 없거나 다른 프로필의 검사만 있습니다. |
+| `policy_changed`, `scanner_revision_changed`, `configuration_changed` | 현행 정책·엔진 revision·검사 구성이 달라졌습니다. |
+| `evidence_incomplete`, `evidence_expired`, `provenance_unknown` | 검사 범위·유효기간·원본 실행 시각 또는 캐시 출처를 확인해야 합니다. |
+| `reviewer_unverified` | 승인에 의존하는 검사에서 현재 독립 검토자 자격을 확인할 수 없습니다. SSO 사용 시 연결된 계정과 검토자 그룹도 확인합니다. |
+| `exception_invalid` | 억제된 발견을 현재 유효하게 허용하는 원래 적용 규칙이 없습니다. |

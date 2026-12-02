@@ -6,11 +6,38 @@ import httpx
 from pydantic import BaseModel, Field
 
 from .models import Usage
+from .policy import finding
 
 
 class Judgment(BaseModel):
     needs_review: bool
     reason: str = Field(max_length=2000)
+
+
+def advisory_findings(advice):
+    if not advice["needs_review"]:
+        return []
+    return [
+        finding(
+            "llm",
+            "advisory.review",
+            "medium",
+            "Model recommends human review",
+            evidence=advice["reason"],
+        )
+    ]
+
+
+def systemone_probability(answers):
+    answer = answers.get("needs_review") if isinstance(answers, dict) else None
+    probability = answer.get("noul") if isinstance(answer, dict) else None
+    if (
+        type(probability) not in (int, float)
+        or not 0 <= probability <= 1
+        or answer.get("type") != "noul"
+    ):
+        raise ValueError("Invalid SystemOne probability")
+    return probability
 
 
 def normalized_usage(raw, provider):
@@ -92,15 +119,7 @@ async def judge(settings, state, db, job):
                     response.raise_for_status()
                     payload = response.json()
                     raw = payload.get("usage", {})
-                    answer = payload["answers"]["needs_review"]
-                    probability = answer.get("noul")
-                    if (
-                        answer.get("type") != "noul"
-                        or isinstance(probability, bool)
-                        or not isinstance(probability, (int, float))
-                        or not 0 <= probability <= 1
-                    ):
-                        raise ValueError("Invalid SystemOne probability")
+                    probability = systemone_probability(payload.get("answers"))
                     result = {
                         "needs_review": probability >= settings.systemone_review_threshold,
                         "reason": "SystemOne probability evaluated against configured review threshold",

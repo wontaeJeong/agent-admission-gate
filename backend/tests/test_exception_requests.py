@@ -2,7 +2,6 @@ import os
 import subprocess
 import sys
 import time
-import uuid
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
@@ -25,32 +24,12 @@ from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.orm import Session as OrmSession
 
 
-@pytest.fixture(params=["sqlite", "postgresql"])
-def database(request, tmp_path):
-    if request.param == "sqlite":
-        yield "sqlite:///" + str(tmp_path / "exceptions.db")
-        return
-    url = os.environ.get("AAG_TEST_POSTGRES_URL")
-    if not url:
-        pytest.skip("Set AAG_TEST_POSTGRES_URL to owned synthetic PostgreSQL")
-    schema = "aag_ex_" + uuid.uuid4().hex
-    db = create_engine(url)
-    with db.begin() as conn:
-        conn.execute(text(f'CREATE SCHEMA "{schema}"'))
-    try:
-        yield url + "?options=-csearch_path%3D" + schema
-    finally:
-        with db.begin() as conn:
-            conn.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
-        db.dispose()
-
-
 @pytest.fixture
-def workflow(database):
+def workflow(dialect_database):
     app = create_app(
         Settings(
             environment="test",
-            database_url=database,
+            database_url=dialect_database,
             public_url="http://localhost:8000",
             api_keys_enabled=True,
         )
@@ -306,16 +285,16 @@ def test_historical_evidence_expiry_and_occurrence(workflow, monkeypatch):
         assert s.scalar(select(ExceptionRule)) is None
 
 
-def test_migration_preserves_existing_schema_without_fabricating_links(database):
+def test_migration_preserves_existing_schema_without_fabricating_links(dialect_database):
     def migrate(direction, target):
         subprocess.run(
             [sys.executable, "-m", "alembic", direction, target],
-            env={**os.environ, "AAG_DATABASE_URL": database},
+            env={**os.environ, "AAG_DATABASE_URL": dialect_database},
             check=True,
             capture_output=True,
         )
 
-    db = create_engine(database)
+    db = create_engine(dialect_database)
     try:
         migrate("upgrade", "a601a601a601")
         with OrmSession(db) as session, session.begin():

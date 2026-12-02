@@ -16,6 +16,7 @@ from fastapi import (
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
+from .admission import Admission, current_admission
 from .auth import Actor, actor
 from .db import audit, record
 from .job_query import failed_engine_filter, job_scope_filters, utc_window_start
@@ -55,6 +56,30 @@ def submission_key(request: Request):
     if len(keys) != 1 or not re.fullmatch(r"[A-Za-z0-9._~-]{1,128}", keys[0]):
         raise HTTPException(422, "Invalid Idempotency-Key")
     return keys[0]
+
+
+@router.get("/admission", response_model=Admission)
+def admission(
+    request: Request,
+    response: Response,
+    source_type: Literal["git", "upload"],
+    source: str = Query(min_length=1, max_length=2048),
+    content_hash: str = Query(pattern=r"^[0-9a-f]{64}$", min_length=64, max_length=64),
+    profile: Literal["static", "full"] = Query(),
+    owner_id: str | None = Query(None, min_length=1, max_length=64),
+    a: Actor = Depends(actor),
+):
+    a.scope("scan:read")
+    allowed = {"source_type", "source", "content_hash", "profile", "owner_id"}
+    if set(request.query_params) - allowed or any(
+        len(request.query_params.getlist(key)) > 1 for key in allowed
+    ):
+        raise HTTPException(422, "Unsupported admission query")
+    response.headers["Cache-Control"] = "no-store"
+    with request.app.state.db.session() as s:
+        return current_admission(
+            s, a, request.app.state.settings, source_type, source, content_hash, profile, owner_id
+        )
 
 
 @router.post("/scans", status_code=202)

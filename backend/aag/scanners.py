@@ -2,6 +2,7 @@ import json
 import re
 import shutil
 import time
+from collections import Counter
 from datetime import datetime
 from importlib.metadata import distributions
 from pathlib import Path
@@ -29,6 +30,66 @@ def grype_db_status(payload):
     ):
         raise ScannerContractError("Vulnerability database is unavailable")
     return status
+
+
+def grant_target_evidence(target):
+    evaluation = target["evaluation"]
+    packages = evaluation["summary"]["packages"]
+    decisions = Counter(p.get("decision") for p in evaluation["findings"]["packages"])
+    return {
+        "status": evaluation.get("status"),
+        "cataloged": packages.get("cataloged", packages["total"]),
+        "total": packages["total"],
+        "decisions": dict(decisions),
+        "summary_decisions": {
+            decision: packages[key]
+            for decision, key in (("allow", "allowed"), ("deny", "denied"), ("ignore", "ignored"))
+            if key in packages
+        },
+    }
+
+
+def valid_grant_targets(targets, package_count, findings):
+    if not isinstance(targets, list) or not targets or type(package_count) is not int:
+        return False
+    cataloged = 0
+    expected_findings = Counter()
+    for target in targets:
+        if not isinstance(target, dict):
+            return False
+        count, total, decisions = (
+            target.get("cataloged"),
+            target.get("total"),
+            target.get("decisions"),
+        )
+        if (
+            type(count) is not int
+            or type(total) is not int
+            or not 0 <= total <= count
+            or not isinstance(decisions, dict)
+            or decisions.keys() - {"allow", "deny", "ignore"}
+            or any(type(n) is not int or n <= 0 for n in decisions.values())
+            or sum(decisions.values()) != total
+        ):
+            return False
+        summary = target.get("summary_decisions")
+        if not isinstance(summary, dict) or any(
+            key not in ("allow", "deny", "ignore")
+            or type(n) is not int
+            or decisions.get(key, 0) != n
+            for key, n in summary.items()
+        ):
+            return False
+        for decision, n in decisions.items():
+            if decision != "allow":
+                expected_findings[("license." + decision, "medium")] += n
+        # Grant v0.6.8 is noncompliant exactly when this target contains a denied package.
+        expected_status = "noncompliant" if decisions.get("deny") else "compliant"
+        if target.get("status") != expected_status:
+            return False
+        cataloged += count
+    risks = Counter((f["rule"], f["severity"]) for f in findings if f["engine"] == "grant")
+    return cataloged == package_count and risks == expected_findings
 
 
 def normalize(engine, payload):
@@ -292,6 +353,13 @@ async def external(engine, argv, work, settings, required=True):
                     )
             if engine == "syft":
                 result["packages"] = len(payload["artifacts"])
+            if engine == "grant":
+                targets = [grant_target_evidence(target) for target in payload["run"]["targets"]]
+                result["targets"] = targets
+                result["packages"] = sum(t["cataloged"] for t in targets)
+                if not valid_grant_targets(targets, result["packages"], findings):
+                    # Findings were already normalized; retain them along with the coverage failure.
+                    result.update(status="partial", error="Inconsistent Grant target evaluation")
             if engine == "grype":
                 result["database"] = payload.get("descriptor", {}).get("db", {})
         except TimeoutError:
@@ -301,5 +369,6 @@ async def external(engine, argv, work, settings, required=True):
                 status="failed",
                 error="Scanner failed or returned an unsupported result; check pinned engine version",
             )
+    result["finding_count"] = len(findings)
     result["duration_ms"] = (time.time() - start) * 1000
     return result, findings, payload
