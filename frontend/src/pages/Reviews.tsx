@@ -1,3 +1,4 @@
+import { displayJob } from "./scanDisplay";
 import { RecoveryEvidence } from "./RecoveryEvidence";
 import {
   SavedViews,
@@ -278,6 +279,7 @@ export function ReviewDetail() {
     { user, reconcileSession } = useApp(),
     t = useText(),
     r = load.data;
+  const job = r?.job && displayJob(r.job);
   const readVerified =
     rejectedRevision === null ||
     (!!r && !load.error && r.revision > rejectedRevision);
@@ -410,8 +412,8 @@ export function ReviewDetail() {
               onChanged={() => setRefresh((x) => x + 1)}
               readVerified={!load.error || load.retryable}
             />
-            <Admission job={r.job} />
-            <Findings findings={r.job.result.findings || []} />
+            <Admission job={job} />
+            <Findings findings={job.result.findings || []} />
             <DraftRecovery
               draft={draft}
               latest={r.decision_reason || r.reason}

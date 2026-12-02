@@ -99,3 +99,68 @@ test("mixed findings and required engine failure lead to review, recovery and af
     await fixture.stop();
   }
 });
+
+test("unreadable historical evidence keeps scan and review recovery controls available", async ({
+  browser,
+}) => {
+  const fixture = await startOidcFixture({ reviewWorkflow: true });
+  try {
+    const owner = await login(browser, fixture.origin, "alice");
+    const reviewer = await login(browser, fixture.origin, "bob");
+    const jobId = "a1-synthetic-job";
+    const receipt = await owner.request.post(
+      fixture.origin + "/api/scans/" + jobId + "/review",
+      {
+        headers: { Origin: fixture.origin, "X-AAG-Account": "a1-alice" },
+        data: { reason: "Synthetic historical record" },
+      },
+    );
+    expect(receipt.status()).toBe(201);
+    const reviewId = (await receipt.json()).id;
+    const damaged = {
+      coverage_complete: true,
+      findings: [null],
+      engines: { legacy: null },
+      limitations: null,
+    };
+    const recovery = {
+      requires_rescan: true,
+      risk_count: 0,
+      failed_engines: [],
+    };
+    await owner.route("**/api/scans/" + jobId, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        json: { ...(await response.json()), result: damaged, recovery },
+      });
+    });
+    await reviewer.route("**/api/reviews/" + reviewId, async (route) => {
+      const response = await route.fetch();
+      const review = await response.json();
+      await route.fulfill({
+        json: {
+          ...review,
+          job: {
+            ...review.job,
+            result: { ...damaged, engines: [null] },
+            recovery,
+          },
+        },
+      });
+    });
+    await owner.goto(fixture.origin + "/jobs/" + jobId);
+    await expect(
+      owner.getByRole("link", { name: "Rescan after recovery" }),
+    ).toBeVisible();
+    await reviewer.goto(fixture.origin + "/reviews/" + reviewId);
+    await expect(
+      reviewer.getByRole("region", { name: "Review and recovery" }),
+    ).toContainText("could not be identified");
+    await expect(
+      reviewer.locator("select[name=decision] option[value=approved]"),
+    ).toHaveJSProperty("disabled", true);
+  } finally {
+    await Promise.all(browser.contexts().map((context) => context.close()));
+    await fixture.stop();
+  }
+});

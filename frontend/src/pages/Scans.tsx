@@ -1,3 +1,4 @@
+import { displayJob } from "./scanDisplay";
 import { RecoveryEvidence } from "./RecoveryEvidence";
 import { EngineVersionText } from "../EngineVersionText";
 import {
@@ -795,7 +796,7 @@ export function JobDetail() {
     { user } = useApp(),
     navigate = useNavigate();
   const load = useLoad<Job>("/scans/" + id, refresh, 4000),
-    job = load.data,
+    job = load.data && displayJob(load.data),
     tab = params.get("tab") || "admission";
   const draft = useDraft({
     kind: "review_request",
@@ -1259,7 +1260,7 @@ export function JobDetail() {
                 ))}
               </section>
             )}
-            {tab === "raw" && <Code>{JSON.stringify(job, null, 2)}</Code>}
+            {tab === "raw" && <Code>{JSON.stringify(load.data, null, 2)}</Code>}
           </>
         )}
       </State>
