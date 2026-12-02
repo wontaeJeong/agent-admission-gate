@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -24,6 +25,29 @@ def show(r):
     typer.echo(json.dumps(r.json(), ensure_ascii=False, indent=2))
 
 
+def scan_path(scan_id):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", scan_id):
+        raise typer.BadParameter("Invalid scan ID")
+    return "/api/scans/" + scan_id
+
+
+def show_scan(c, response, wait):
+    response.raise_for_status()
+    result = response.json()
+    if wait:
+        path = scan_path(result["id"])
+        while result["status"] in {"PENDING", "RUNNING"}:
+            time.sleep(2)
+            response = c.get(path)
+            response.raise_for_status()
+            result = response.json()
+    typer.echo(json.dumps(result, ensure_ascii=False, indent=2))
+    if wait and result["status"] != "COMPLETED":
+        raise typer.Exit(1)
+    if wait and result["effective_verdict"] != "ALLOW":
+        raise typer.Exit(2)
+
+
 @app.command()
 def scan(
     url: str,
@@ -37,30 +61,27 @@ def scan(
         r = c.post(
             "/api/scans", json={"url": url, "profile": profile, "ref": ref, "force_rescan": force}
         )
-        r.raise_for_status()
-        result = r.json()
-        while wait and result["status"] in {"PENDING", "RUNNING"}:
-            time.sleep(2)
-            r = c.get("/api/scans/" + result["id"])
-            r.raise_for_status()
-            result = r.json()
-        typer.echo(json.dumps(result, ensure_ascii=False, indent=2))
-        if wait and result["status"] != "COMPLETED":
-            raise typer.Exit(1)
-        if wait and result["effective_verdict"] != "ALLOW":
-            raise typer.Exit(2)
+        show_scan(c, r, wait)
 
 
 @app.command()
-def upload(path: Path, profile: str = "static"):
-    with client() as c, path.open("rb") as f:
-        show(
-            c.post(
+def upload(path: Path, profile: str = "static", wait: bool = False):
+    """Submit a ZIP archive and optionally wait for its verdict."""
+    with client() as c:
+        with path.open("rb") as f:
+            response = c.post(
                 "/api/scans/upload",
                 files={"file": (path.name, f, "application/zip")},
                 data={"profile": profile},
             )
-        )
+        show_scan(c, response, wait)
+
+
+@app.command()
+def wait(scan_id: str):
+    """Wait for an existing scan and print its terminal result."""
+    with client() as c:
+        show_scan(c, c.get(scan_path(scan_id)), True)
 
 
 @app.command()
