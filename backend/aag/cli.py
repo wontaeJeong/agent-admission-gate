@@ -53,18 +53,22 @@ def submit_with_key(post, key):
     key = key if key is not None else uuid.uuid4().hex
     if not re.fullmatch(r"[A-Za-z0-9._~-]{1,128}", key):
         raise typer.BadParameter("Invalid idempotency key")
-    for attempt in range(2):
+    for _ in range(2):
         try:
             response = post({"Idempotency-Key": key})
+            if response.is_server_error:
+                continue
             response.raise_for_status()
             receipt = response.json()
-            if not isinstance(receipt, dict) or not receipt.get("id"):
-                raise ValueError("Missing scan receipt")
-            return response
+            if isinstance(receipt, dict) and isinstance(receipt.get("id"), str):
+                if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", receipt["id"]) and receipt.get(
+                    "status"
+                ) in ("PENDING", "RUNNING", "COMPLETED", "FAILED", "CANCELLED"):
+                    return response
         except (httpx.TransportError, ValueError):
-            if attempt:
-                typer.echo(f"Submission unconfirmed. Retry with --idempotency-key {key}", err=True)
-                raise typer.Exit(1) from None
+            continue
+    typer.echo(f"Submission unconfirmed. Retry with --idempotency-key {key}", err=True)
+    raise typer.Exit(1)
 
 
 @app.command()

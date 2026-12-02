@@ -98,3 +98,45 @@ def test_cli_recovers_lost_response_using_same_key_and_request(kind, monkeypatch
     for _ in range(2):
         assert CliRunner().invoke(cli.app, args).exit_code == 0
     assert keys[0] and keys[0] == keys[1] != keys[2]
+
+
+@pytest.mark.parametrize(
+    "bad_response",
+    [
+        httpx.Response(504),
+        httpx.Response(202, json={"id": {"bad": 1}}),
+        httpx.Response(202, json={"id": "known"}),
+    ],
+)
+def test_cli_recovers_ambiguous_receipts(bad_response, monkeypatch):
+    keys = []
+
+    def handle(request):
+        keys.append(request.headers["Idempotency-Key"])
+        if len(keys) == 1:
+            return bad_response
+        return httpx.Response(202, json={"id": "known", "status": "PENDING"})
+
+    monkeypatch.setattr(
+        cli,
+        "client",
+        lambda: httpx.Client(base_url="http://test", transport=httpx.MockTransport(handle)),
+    )
+    result = CliRunner().invoke(cli.app, ["scan", "https://github.com/example/repo.git"])
+    assert result.exit_code == 0
+    assert len(keys) == 2 and keys[0] == keys[1]
+
+
+def test_cli_unconfirmed_gateway_response_prints_retry_key(monkeypatch):
+    monkeypatch.setattr(
+        cli,
+        "client",
+        lambda: httpx.Client(
+            base_url="http://test", transport=httpx.MockTransport(lambda _: httpx.Response(502))
+        ),
+    )
+    result = CliRunner().invoke(
+        cli.app, ["scan", "https://github.com/example/repo.git", "--idempotency-key", "recover-me"]
+    )
+    assert result.exit_code == 1
+    assert "--idempotency-key recover-me" in result.output

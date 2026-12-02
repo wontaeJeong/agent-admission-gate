@@ -388,7 +388,7 @@ function NewScanForm({
     if (pending.current || draft.locked || uncertain) return;
     pending.current = true;
     const submission = draft.beginSubmission();
-    if (checked === null || submission.version !== receipt.current?.version) {
+    if (submission.version !== receipt.current?.version) {
       submissionKey.current = crypto.randomUUID();
     }
     receipt.current = submission;

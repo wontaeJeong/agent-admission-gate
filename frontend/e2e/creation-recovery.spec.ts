@@ -230,6 +230,11 @@ for (const consumer of [
               submissionKeys.push(
                 intercept.request().headers()["idempotency-key"],
               );
+              if (consumer === "scan" && failure === "empty" && posts === 2)
+                return intercept.fulfill({
+                  status: 429,
+                  json: { detail: "Synthetic ingress busy" },
+                });
               const response = await intercept.fetch();
               expect(response.status()).toBe(
                 consumer === "scan" || consumer === "rerun" ? 202 : 201,
@@ -381,11 +386,18 @@ for (const consumer of [
             await page
               .getByRole("button", { name: submitName, exact: true })
               .click();
+            await expect(
+              page.getByText("Synthetic ingress busy", { exact: true }),
+            ).toBeVisible();
+            await page
+              .getByRole("button", { name: submitName, exact: true })
+              .click();
             await expect(page).toHaveURL(
               fixture.origin + expectedPath + firstId,
             );
             expect(submissionKeys[0]).toBeTruthy();
             expect(submissionKeys).toEqual([
+              submissionKeys[0],
               submissionKeys[0],
               submissionKeys[0],
             ]);
