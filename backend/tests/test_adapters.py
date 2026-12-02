@@ -14,6 +14,7 @@ def test_native_scanner_contracts():
     grype = normalize(
         "grype",
         {
+            "descriptor": {"db": {"status": {"valid": True}}},
             "matches": [
                 {
                     "vulnerability": {
@@ -23,7 +24,7 @@ def test_native_scanner_contracts():
                     },
                     "artifact": {"name": "pkg", "version": "1"},
                 }
-            ]
+            ],
         },
     )
     assert grype[0]["severity"] == "high"

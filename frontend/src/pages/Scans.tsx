@@ -1,3 +1,4 @@
+import { EngineVersionText } from "../EngineVersionText";
 import {
   findingEntries,
   filterFindings,
@@ -1154,7 +1155,12 @@ export function JobDetail() {
                     <tbody>
                       {job.result.engines?.map((e, i) => (
                         <tr key={i}>
-                          <td>{e.name}</td>
+                          <td>
+                            {e.name}
+                            <small className="muted">
+                              <EngineVersionText engine={e} />
+                            </small>
+                          </td>
                           <td>
                             <Badge value={e.status} />
                           </td>
