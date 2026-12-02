@@ -11,6 +11,7 @@ title: 요구사항 추적과 검증 범위
 | Git/ZIP, static/full, async/sync | service.py, routes_scans.py | source 경계/상태 전이 테스트; 실 Git 네트워크는 배포 검증 |
 | 취소, 시간/용량/동시성, 재시작 | sources.py, service.py | subprocess timeout/cancel/복구 테스트 |
 | 캐시·강제 재검사 | content hash + profile/policy/config | 소유자 격리, 캐시 재사용, 예외 재평가 |
+| 캐시 유효기간 | service.run/scan, result.engine_started_at | test_cache_expiry에서 반복 적중, 원본 시작 기준 만료 경계, 원본 시각 없는 과거 기록의 재실행 확인 |
 | Cisco MCP/Skill | scanners.py, tools.json/SKILL.md 감지 | 실제 고정 버전 바이너리 smoke + 정상/집계 위험도/실패 계약 테스트 |
 | Syft/Grype/Grant/OSV | native adapters, SBOM 전달/수 대조 | Syft/Grant 고정 바이너리 허용/거부 smoke; Grype DB·OSV 운영 확인 별도 |
 | ALLOW/REVIEW/BLOCK + Action | policy.py, findings/action UI | critical block, incomplete review, model downgrade 금지 |

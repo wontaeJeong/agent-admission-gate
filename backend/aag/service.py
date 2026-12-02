@@ -189,6 +189,7 @@ class ScanService:
                                 cache_key,
                                 revision,
                             )
+                            now = time.time()
                             cached = (
                                 None
                                 if force
@@ -198,13 +199,21 @@ class ScanService:
                                         Job.owner_id == job.owner_id,
                                         Job.cache_key == cache_key,
                                         Job.status == "COMPLETED",
-                                        Job.completed_at
-                                        > time.time() - self.settings.cache_seconds,
+                                        Job.cached_from.is_(None),
+                                        Job.completed_at > now - self.settings.cache_seconds,
                                     )
-                                    .order_by(Job.completed_at.desc())
+                                    .order_by(Job.completed_at.desc(), Job.id.desc())
+                                    .limit(1)
                                 )
                             )
-                            if cached and cached.result.get("coverage_complete"):
+                            engine_started_at = (
+                                cached.result.get("engine_started_at") if cached else None
+                            )
+                            if (
+                                type(engine_started_at) in (int, float)
+                                and now - self.settings.cache_seconds < engine_started_at <= now
+                                and cached.result.get("coverage_complete") is True
+                            ):
                                 result = copy.deepcopy(cached.result)
                                 row.cached_from = cached.id
                             else:
@@ -278,6 +287,7 @@ class ScanService:
             }
         ]
         result = {
+            "engine_started_at": started,
             "findings": findings,
             "engines": engines,
             "policy_version": self.settings.policy_version,
