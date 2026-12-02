@@ -92,3 +92,14 @@ curl --silent --show-error --fail --get "$AAG_URL/api/admission" \
 캐시 사본은 원본의 유효기간을 연장하거나 새 허용 근거가 될 수 없습니다. 선택된 원본과 연결된 사본에서 더 제한적인 판정이나 거절 결정이 확인되면 함께 반영합니다. 이후 새 예외를 등록해 위험을 허용하려면 **기존 캐시를 사용하지 않고 다시 검사**를 선택해 새로운 근거를 만드세요.
 
 판정에 사용한 정책 버전과 엔진 revision을 현행 설정과 비교하고, 필수 엔진 완료와 실제 검사 시각 기준 TTL을 확인합니다. 예외로 억제한 발견은 검사 당시 실제 적용한 규칙 중 범위가 같고 현재 유효한 규칙이 있어야 합니다. 사후에 만든 규칙이나 적용 이력이 없는 과거 억제 기록은 허용 근거가 되지 않습니다. 검토 승인에 의존하는 경우 원본 검사의 승인 결정, 독립 검토자 자격과 유효 판정도 일치해야 합니다.
+
+내장 엔진·Syft·Grype·Grant는 검사에 저장된 도구 버전을 확인합니다. Grype는 사용한 취약점 DB의 근거도 확인합니다. OSV와 Cisco 도구는 개별 버전을 보고하지 않을 수 있으므로 실제 실행 완료와 설정된 엔진 revision을 확인합니다. 운영자가 도구나 DB를 갱신하면 엔진 revision도 갱신해야 합니다.
+
+| 대표 사유(`reasons`) | 의미 |
+| --- | --- |
+| `current_evidence`, `review_approved` | 현재 검사 근거 또는 원본에 대한 유효한 승인과 일치합니다. |
+| `policy_block`, `review_rejected`, `review_required` | 위험 발견, 거절 결정 또는 필요한 사람의 판단 때문에 사용할 수 없습니다. |
+| `no_evidence`, `profile_mismatch` | 조회 범위에 일치하는 근거가 없거나 다른 프로필의 검사만 있습니다. |
+| `policy_changed`, `scanner_revision_changed`, `configuration_changed` | 현행 정책·엔진 revision·검사 구성이 달라졌습니다. |
+| `evidence_incomplete`, `evidence_expired`, `provenance_unknown` | 검사 범위·유효기간·원본 실행 시각 또는 캐시 출처를 확인해야 합니다. |
+| `exception_invalid` | 억제된 발견을 현재 유효하게 허용하는 원래 적용 규칙이 없습니다. |
