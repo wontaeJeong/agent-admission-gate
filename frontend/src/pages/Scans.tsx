@@ -1471,6 +1471,7 @@ export function Findings({
                 onClick={() =>
                   update({
                     finding: f.fingerprint,
+                    request: null,
                     occurrence: String(occurrence),
                   })
                 }

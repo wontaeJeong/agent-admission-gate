@@ -82,6 +82,20 @@ test("finding request follows original evidence, admin decision and applied scan
     await owner
       .getByLabel("Request reason", { exact: true })
       .fill("Synthetic environment setting is required");
+    const invalidExpiry = new Date(Date.now() + 100 * 86400000)
+      .toISOString()
+      .slice(0, 16);
+    await owner.getByLabel("Requested expiry").fill(invalidExpiry);
+    await owner
+      .getByRole("button", { name: "Submit exception request" })
+      .click();
+    await expect(owner.getByRole("alert")).toContainText("90 days");
+    await expect(
+      owner.getByLabel("Request reason", { exact: true }),
+    ).toHaveValue("Synthetic environment setting is required");
+    await expect(owner.getByLabel("Requested expiry")).toHaveValue(
+      invalidExpiry,
+    );
     await owner
       .getByLabel("Requested expiry")
       .fill(new Date(Date.now() + 48 * 3600000).toISOString().slice(0, 16));
@@ -117,7 +131,17 @@ test("finding request follows original evidence, admin decision and applied scan
     await expect(
       owner.getByRole("link", { name: "Origin finding" }),
     ).toHaveAttribute("href", new RegExp(original + ".*finding="));
+    const traced = owner.waitForRequest(
+      (req) =>
+        req.url().includes("/exception-requests?") &&
+        new URL(req.url()).searchParams.has("request_id"),
+    );
     await owner.getByRole("link", { name: "Origin finding" }).click();
+    const params = new URL((await traced).url()).searchParams;
+    expect(params.get("fingerprint")).toBe(
+      evidence.result.findings[0].fingerprint,
+    );
+    expect(params.get("occurrence")).toBe("0");
     await expect(
       owner.getByRole("link", { name: new RegExp("Applied scan") }),
     ).toHaveAttribute("href", new RegExp(next));

@@ -31,6 +31,7 @@ type RequestRecord = {
   decided_at: number | null;
   exception_id: string | null;
   applied_scan_ids: string[];
+  applied_truncated: boolean;
 };
 type Applied = {
   request_id: string | null;
@@ -55,6 +56,14 @@ function DecisionHistory({ record }: { record: RequestRecord }) {
         <p>
           {t("결정 사유", "Decision reason")} · {record.decision_reason} ·{" "}
           {record.decided_by} · {timestamp(record.decided_at)}
+        </p>
+      )}
+      {record.applied_truncated && (
+        <p>
+          {t(
+            "최근 적용 검사 100건을 표시합니다.",
+            "Showing the latest 100 applied scans.",
+          )}
         </p>
       )}
       {record.applied_scan_ids.map((id) => (
@@ -89,7 +98,16 @@ export function FindingException({
     [error, setError] = useState("");
   const endpoint =
     "/scans/" + encodeURIComponent(job.id) + "/exception-requests";
-  const trace = useLoad<Trace>(endpoint, refresh);
+  const [routeParams] = useSearchParams();
+  const selectedRequest = routeParams.get("request");
+  const query = new URLSearchParams({
+    fingerprint,
+    occurrence: String(occurrence),
+  });
+  if (selectedRequest) query.set("request_id", selectedRequest);
+  const trace = useLoad<Trace>(endpoint + "?" + query, refresh);
+  const [reason, setReason] = useState(""),
+    [expiry, setExpiry] = useState("");
   const requests = (trace.data?.requests || []).filter(
     (r) => r.fingerprint === fingerprint && r.occurrence === occurrence,
   );
@@ -99,17 +117,17 @@ export function FindingException({
   const eligible =
     user.id === job.owner_id &&
     job.status === "COMPLETED" &&
+    !selectedRequest &&
     !suppressed &&
     !requests.some((r) => r.status === "pending");
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!eligible || busy) return;
-    const values = new FormData(e.currentTarget);
     const body = {
       fingerprint,
       occurrence,
-      reason: String(values.get("reason") || "").trim(),
-      expires_at: new Date(String(values.get("expiry"))).getTime() / 1000,
+      reason: reason.trim(),
+      expires_at: new Date(expiry).getTime() / 1000,
     };
     const submission = receipt.beginSubmission(body);
     setBusy(true);
@@ -118,6 +136,8 @@ export function FindingException({
       await send(endpoint, body);
       if (!receipt.markSubmitted(submission)) return;
       setOpen(false);
+      setReason("");
+      setExpiry("");
       setRefresh((x) => x + 1);
     } catch (err) {
       if (!receipt.isCurrentSubmission(submission)) return;
@@ -143,6 +163,21 @@ export function FindingException({
       <State {...trace}>
         {trace.data && (
           <>
+            {selectedRequest && (
+              <p>
+                <Link to={findingHref(job.id, fingerprint, occurrence)}>
+                  {t("이 발견의 전체 신청", "All requests for this finding")}
+                </Link>
+              </p>
+            )}
+            {selectedRequest && requests.length === 0 && (
+              <p>
+                {t(
+                  "이 발견의 신청을 찾을 수 없습니다.",
+                  "This request was not found for the selected finding.",
+                )}
+              </p>
+            )}
             {requests.map((r) => (
               <DecisionHistory key={r.id} record={r} />
             ))}
@@ -154,7 +189,12 @@ export function FindingException({
                 </p>
                 {a.origin_job_id && a.occurrence != null && (
                   <Link
-                    to={findingHref(a.origin_job_id, fingerprint, a.occurrence)}
+                    to={
+                      findingHref(a.origin_job_id, fingerprint, a.occurrence) +
+                      (a.request_id
+                        ? "&request=" + encodeURIComponent(a.request_id)
+                        : "")
+                    }
                   >
                     {t("원본 발견", "Origin finding")}
                   </Link>
@@ -172,7 +212,10 @@ export function FindingException({
                     <label>
                       {t("신청 사유", "Request reason")}
                       <textarea
+                        aria-label={t("신청 사유", "Request reason")}
                         name="reason"
+                        value={reason}
+                        onChange={(e) => setReason(e.target.value)}
                         required
                         minLength={5}
                         maxLength={4000}
@@ -180,7 +223,13 @@ export function FindingException({
                     </label>
                     <label>
                       {t("희망 만료일", "Requested expiry")}
-                      <input name="expiry" type="datetime-local" required />
+                      <input
+                        name="expiry"
+                        value={expiry}
+                        onChange={(e) => setExpiry(e.target.value)}
+                        type="datetime-local"
+                        required
+                      />
                     </label>
                     <small>
                       {t(
@@ -257,11 +306,15 @@ function AdminRequest({
       <h3>{record.source}</h3>
       <p>
         <Link
-          to={findingHref(
-            record.origin_job_id,
-            record.fingerprint,
-            record.occurrence,
-          )}
+          to={
+            findingHref(
+              record.origin_job_id,
+              record.fingerprint,
+              record.occurrence,
+            ) +
+            "&request=" +
+            encodeURIComponent(record.id)
+          }
         >
           {t("원본 발견", "Origin finding")}
         </Link>{" "}
