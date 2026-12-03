@@ -47,12 +47,21 @@ def normalize_return_to(value: str | None) -> str:
                     job_path and tabs == ["findings"] and _specific_finding(pairs)
                 )
                 request_target = request_context and sum(k == "request" for k, _ in pairs) == 1
+                rerun_origins = [v for k, v in pairs if k == "from"]
+                full_rerun = (
+                    parsed.path == "/new"
+                    and len(rerun_origins) == 1
+                    and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", rerun_origins[0])
+                    and [v for k, v in pairs if k == "mode"] in (["snapshot"], ["latest"])
+                    and [v for k, v in pairs if k == "profile"] == ["full"]
+                )
                 query = urlencode(
                     [
                         (k, v)
                         for k, v in pairs
                         if v
                         if k in allowed
+                        or (full_rerun and k == "profile")
                         or (history and _history_filter(k, v))
                         or (
                             request_target

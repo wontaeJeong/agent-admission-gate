@@ -432,3 +432,26 @@ class ScanExceptionApplication(Base):
     exception_id: Mapped[str] = mapped_column(
         ForeignKey("exceptions.id"), primary_key=True, index=True
     )
+
+
+class SBOMInventory(Base):
+    __tablename__ = "sbom_inventories"
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), primary_key=True)
+    complete: Mapped[bool] = mapped_column(Boolean)
+
+
+class SBOMPackage(Base):
+    __tablename__ = "sbom_packages"
+    coordinate_digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), primary_key=True)
+    __table_args__ = (Index("ix_sbom_packages_job", "job_id"),)
+
+
+class SBOMRescanRequest(Base):
+    __tablename__ = "sbom_rescan_requests"
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), primary_key=True)
+    coordinate_digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    package: Mapped[str] = mapped_column(String(1024))
+    version: Mapped[str] = mapped_column(String(256))
+    requested_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[float] = mapped_column(Float, default=time.time)

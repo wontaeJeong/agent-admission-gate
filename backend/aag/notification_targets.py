@@ -19,7 +19,10 @@ TARGETS = {
     "scan": Target(
         Job,
         {
-            **{f"scan.{k}": "scans" for k in ("completed", "failed", "cancelled")},
+            **{
+                f"scan.{k}": "scans"
+                for k in ("completed", "failed", "cancelled", "rescan_requested")
+            },
             "comment.created": "comments",
         },
     ),
