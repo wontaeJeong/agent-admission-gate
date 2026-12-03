@@ -329,3 +329,25 @@ def test_pypi_aliases_share_one_owner_request_and_notification(app, client, peop
     assert [item["package"] for item in items] == ["pkg:pypi/example-demo"]
     with app.state.db.session() as s:
         assert s.scalar(select(func.count()).select_from(Notification)) == 1
+
+
+def test_legacy_npm_case_distinguishes_names_scopes_and_owner_requests(app, client, people):
+    names = ["pkg:npm/%40Old/Thing", "pkg:npm/%40Old/thing", "pkg:npm/%40old/Thing"]
+    rows = [PACKAGE | {"purl": name + "@1.2"} for name in names]
+    seed(app, people, name="all", packages=rows)
+    for i, row in enumerate(rows):
+        seed(app, people, name=f"only-{i}", packages=[row])
+    headers = {"X-AAG-Account": client.get("/api/auth/me").json()["id"]}
+    for i, name in enumerate(names):
+        data = TARGET | {"package": name}
+        matches = client.get(URL, params=data).json()["items"]
+        assert {item["job_id"] for item in matches} == {"all", f"only-{i}"}
+        response = client.post(URL + "/all/request-rescan", headers=headers, json=data)
+        assert response.json() == {"created": True, "notified": True}
+    encoded_alias = TARGET | {"package": "pkg:npm/%40Old/%54hing"}
+    assert client.post(URL + "/all/request-rescan", headers=headers, json=encoded_alias).json() == {
+        "created": False,
+        "notified": False,
+    }
+    items = client.get("/api/scans/all/sbom-rescan-requests").json()["items"]
+    assert {item["package"] for item in items} == set(names)

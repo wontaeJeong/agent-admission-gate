@@ -3,7 +3,7 @@
 import hashlib
 import re
 from itertools import batched
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 from packageurl import PackageURL
 from sqlalchemy import case, delete, insert, or_, select
@@ -30,10 +30,24 @@ def package_url(value):
         raise ValueError("Invalid Package URL")
     if not unquote(value, errors="strict").isprintable():
         raise ValueError("Invalid Package URL")
+    if value.split("/", 1)[0].lower() == "pkg:npm":
+        # The library lowercases npm names by default, but existing npm packages
+        # and scopes may have distinct mixed-case coordinates.
+        raw = PackageURL.from_string(value, normalize_purl=False)
+        return raw._replace(
+            name=unquote(raw.name),
+            namespace=unquote(raw.namespace) if raw.namespace else None,
+            version=unquote(raw.version) if raw.version else None,
+        )
     return PackageURL.from_string(value)
 
 
 def base_package(purl):
+    if purl.type == "npm":
+        if "/" in purl.name or (purl.namespace and not re.fullmatch(r"@[^/]+", purl.namespace)):
+            raise ValueError("Invalid npm package or scope")
+        scope = quote(purl.namespace, safe="") + "/" if purl.namespace else ""
+        return "pkg:npm/" + scope + quote(purl.name, safe="")
     name = purl.name
     if purl.type == "pypi":
         # PyPA project lookup collapses runs of dots, underscores and hyphens.
