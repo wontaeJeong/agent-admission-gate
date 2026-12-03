@@ -71,6 +71,18 @@ export function normalizeReturnTo(value: string | null | undefined): string {
       if (
         (route[1].includes(key) ||
           (history && historyFilter(key, val)) ||
+          (path === "/new" &&
+            key === "profile" &&
+            val === "full" &&
+            parsed.searchParams.getAll("profile").length === 1 &&
+            parsed.searchParams.getAll("from").length === 1 &&
+            /^[A-Za-z0-9_-]{1,64}$/.test(
+              parsed.searchParams.get("from") || "",
+            ) &&
+            parsed.searchParams.getAll("mode").length === 1 &&
+            ["latest", "snapshot"].includes(
+              parsed.searchParams.get("mode") || "",
+            )) ||
           (key === "request" &&
             validExceptionLink(path, parsed.searchParams)) ||
           (path === "/jobs" &&

@@ -1,4 +1,10 @@
 import {
+  useAccountApi as useNotificationApi,
+  type AccountAPI,
+  useAccountLoad as useNotificationLoad,
+} from "./accountRequests";
+export { useNotificationApi, useNotificationLoad };
+import {
   createContext,
   useCallback,
   useContext,
@@ -10,6 +16,7 @@ import {
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
   Bell,
+  RotateCw,
   CheckCheck,
   CircleCheck,
   CircleX,
@@ -18,10 +25,9 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { api, APIError, timestamp } from "./api";
+import { timestamp } from "./api";
 import { ErrorMessage, State } from "./components";
 import { useApp, useText } from "./context";
-import { sessionCoordinator } from "./session";
 
 export type Notification = {
   id: string;
@@ -44,76 +50,6 @@ export type NotificationList = {
   snapshot_sequence: number;
   filtered_unread_count: number;
 };
-
-type NotificationAPI = <T = any>(
-  path: string,
-  init?: RequestInit,
-) => Promise<T>;
-export function useNotificationApi(): NotificationAPI {
-  const { user, reconcileSession } = useApp();
-  return useCallback(
-    async <T,>(path: string, init: RequestInit = {}) => {
-      const capture = sessionCoordinator.capture();
-      try {
-        return await api<T>(path, {
-          ...init,
-          headers: { ...init.headers, "X-AAG-Account": user.id },
-        });
-      } catch (e) {
-        if (
-          sessionCoordinator.isCurrent(capture) &&
-          e instanceof APIError &&
-          e.status === 409
-        )
-          reconcileSession(user.id);
-        throw e;
-      }
-    },
-    [user.id, reconcileSession],
-  );
-}
-
-export function useNotificationLoad<T>(path: string, revision = 0) {
-  const request = useNotificationApi();
-  const [state, setState] = useState<{
-    path: string;
-    data: T | null;
-    error: string;
-    loading: boolean;
-  }>({ path, data: null, error: "", loading: true });
-  useEffect(() => {
-    let live = true;
-    const abort = new AbortController();
-    setState((previous) =>
-      previous.path === path && previous.data
-        ? { ...previous, error: "" }
-        : { path, data: null, error: "", loading: true },
-    );
-    request<T>(path, { signal: abort.signal })
-      .then((data) => {
-        if (live) setState({ path, data, error: "", loading: false });
-      })
-      .catch((e) => {
-        if (!live || (e instanceof DOMException && e.name === "AbortError"))
-          return;
-        const denied =
-          e instanceof APIError && [401, 403, 404, 409].includes(e.status);
-        setState((previous) => ({
-          path,
-          data: denied || previous.path !== path ? null : previous.data,
-          error: (e as Error).message,
-          loading: false,
-        }));
-      });
-    return () => {
-      live = false;
-      abort.abort();
-    };
-  }, [path, revision, request]);
-  return state.path === path
-    ? state
-    : { path, data: null, error: "", loading: true };
-}
 
 const NotificationContext = createContext({
   unread: null as number | null,
@@ -197,6 +133,10 @@ export function notificationLabel(
   t: (ko: string, en: string) => string,
 ) {
   const labels: Record<string, string> = {
+    "scan.rescan_requested": t(
+      "패키지 재검사 요청",
+      "Package rescan requested",
+    ),
     "scan.completed": t("검사가 완료되었습니다", "Scan completed"),
     "scan.failed": t("검사를 완료하지 못했습니다", "Scan failed"),
     "scan.cancelled": t("검사가 취소되었습니다", "Scan cancelled"),
@@ -238,17 +178,20 @@ export function notificationLabel(
 }
 
 export function NotificationIcon({ kind }: { kind: string }) {
-  const Icon = kind.startsWith("key.")
-    ? KeyRound
-    : kind.startsWith("exception.")
-      ? ShieldCheck
-      : kind.startsWith("review.")
-        ? ShieldCheck
-        : kind.startsWith("comment.")
-          ? MessageSquare
-          : kind === "scan.completed"
-            ? CircleCheck
-            : CircleX;
+  const Icon =
+    kind === "scan.rescan_requested"
+      ? RotateCw
+      : kind.startsWith("key.")
+        ? KeyRound
+        : kind.startsWith("exception.")
+          ? ShieldCheck
+          : kind.startsWith("review.")
+            ? ShieldCheck
+            : kind.startsWith("comment.")
+              ? MessageSquare
+              : kind === "scan.completed"
+                ? CircleCheck
+                : CircleX;
   return (
     <span
       className={
@@ -292,7 +235,7 @@ export function NotificationText({ item }: { item: Notification }) {
 }
 
 export const changeNotification = (
-  request: NotificationAPI,
+  request: AccountAPI,
   id: string,
   changes: { read?: boolean; archived?: boolean },
 ) =>
