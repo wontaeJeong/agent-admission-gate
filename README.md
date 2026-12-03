@@ -11,13 +11,13 @@ FastAPI + React 기반의 독립 구현입니다. Cisco 제품이 아니며, 사
 
 ## 실행
 
-Python 3.12+, Node.js 24, uv, Git이 필요합니다.
+Python 3.12+, Bun 1.4.5, uv, Git이 필요합니다.
 
 ```bash
 cp .env.example .env
 # .env의 AAG_BOOTSTRAP_PASSWORD를 12자 이상의 비밀번호로 설정
 uv sync --frozen
-cd frontend && npm ci && npm run build && cd ..
+cd frontend && bun install --frozen-lockfile && bun run build && cd ..
 uv run uvicorn aag.main:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
@@ -68,9 +68,9 @@ docker compose up --build
 make check                  # Python lint/format, TypeScript/build, theme contrast
 uv run pytest               # API, authorization, policy, input boundaries, adapters
 cd frontend
-npx playwright install chromium
-npm run test:e2e             # 실제 서버 + 브라우저 흐름
-cd ../docs && npm ci && npm run build  # Astro Starlight
+bun --bun playwright install --only-shell chromium
+bun run test:e2e             # 실제 서버 + 브라우저 흐름
+cd ../docs && bun install --frozen-lockfile && bun run build  # Astro Starlight
 ```
 
 한 프로세스/한 replica로 시작합니다. 업로드·클론 데이터와 일시 인증정보는 임시 작업 공간/메모리에서만 사용하며 재시작 시 미완료 작업은 FAILED로 복구합니다. 다중 replica, durable queue, 객체 저장소 및 대규모 집계로의 전환은 [확장 계획](docs/src/content/docs/operations/deployment.md#확장-계획)에 명시되어 있습니다.

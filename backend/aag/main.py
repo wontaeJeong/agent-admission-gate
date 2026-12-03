@@ -201,7 +201,7 @@ def create_app(settings=None):
             return FileResponse(file)
         if (root / "index.html").exists():
             return FileResponse(root / "index.html")
-        raise HTTPException(404, "Build frontend with npm run build")
+        raise HTTPException(404, "Build frontend with bun run build")
 
     return app
 
