@@ -81,6 +81,14 @@ def test_legacy_packages_are_backfilled_and_indexed_without_findings(dialect_dat
             s.add_all(
                 [
                     job("match", "owner", [PACKAGE, PACKAGE]),
+                    job(
+                        "legacy-python",
+                        "owner",
+                        [
+                            PACKAGE
+                            | {"purl": "pkg:pypi/Example._-Demo@1.2", "name": "Example._-Demo"}
+                        ],
+                    ),
                     job("missing", "owner", [], result={}),
                     job("static", "owner", [], profile="static"),
                     job("without-purl", "owner", [{"name": "component", "version": "1.2"}]),
@@ -136,6 +144,13 @@ def test_legacy_packages_are_backfilled_and_indexed_without_findings(dialect_dat
             assert all(
                 item["owner_name"] == "owner" and not item["requested"] for item in rows["items"]
             )
+            for version, expected in [("1.2", {"legacy-python"}), ("1.20", set())]:
+                lookup = c.get(
+                    URL, params={"package": "pkg:pypi/example-demo", "version": version}
+                ).json()
+                assert {
+                    item["job_id"] for item in lookup["items"] if item["status"] == "affected"
+                } == expected
             page = c.get(URL, params=TARGET | {"page": 2, "page_size": 2}).json()
             assert page["total"] == 7 and page["items"] == rows["items"][2:4]
         migrate(dialect_database, "downgrade", "a701a701a701")
@@ -290,3 +305,27 @@ def test_delivery_failure_rolls_back_request_audit_and_allows_retry(
         assert s.scalar(select(SBOMRescanRequest)) is None
         assert s.scalar(select(Audit).where(Audit.action == "sbom.rescan_requested")) is None
     assert request(client, headers=headers).json() == {"created": True, "notified": True}
+
+
+def test_pypi_aliases_share_one_owner_request_and_notification(app, client, people):
+    seed(
+        app,
+        people,
+        packages=[PACKAGE | {"purl": "pkg:pypi/example.demo@1.2", "name": "example.demo"}],
+    )
+    headers = {"X-AAG-Account": client.get("/api/auth/me").json()["id"]}
+    action = URL + "/prior/request-rescan"
+    for name, created in (
+        ("example.demo", True),
+        ("EXAMPLE-._.-DEMO", False),
+        ("example-demo", False),
+    ):
+        response = client.post(
+            action, headers=headers, json={"package": "pkg:pypi/" + name, "version": "1.2"}
+        )
+        assert response.status_code == 200, response.text
+        assert response.json() == {"created": created, "notified": created}
+    items = client.get("/api/scans/prior/sbom-rescan-requests").json()["items"]
+    assert [item["package"] for item in items] == ["pkg:pypi/example-demo"]
+    with app.state.db.session() as s:
+        assert s.scalar(select(func.count()).select_from(Notification)) == 1

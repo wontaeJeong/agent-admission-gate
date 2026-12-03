@@ -34,7 +34,11 @@ def package_url(value):
 
 
 def base_package(purl):
-    return PackageURL(type=purl.type, namespace=purl.namespace, name=purl.name).to_string()
+    name = purl.name
+    if purl.type == "pypi":
+        # PyPA project lookup collapses runs of dots, underscores and hyphens.
+        name = re.sub(r"[-_.]+", "-", name).lower()
+    return PackageURL(type=purl.type, namespace=purl.namespace, name=name).to_string()
 
 
 def coordinate(package, version):
