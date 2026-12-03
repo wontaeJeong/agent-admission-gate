@@ -48,7 +48,7 @@ test("historical packages connect an operator's impact search to the owner's Ful
       owner = await login(browser, fixture.origin, "bob");
     await admin.goto(fixture.origin + "/admin");
     await admin
-      .getByRole("button", { name: "SBOM impact" })
+      .getByRole("tab", { name: "SBOM impact" })
       .click({ timeout: 5000 });
     await admin.getByLabel("Package URL").fill("pkg:pypi/sample");
     await admin.getByLabel("Version", { exact: true }).fill("1.4.2");
@@ -68,8 +68,29 @@ test("historical packages connect an operator's impact search to the owner's Ful
     await expect(
       admin.getByText("Rescan requested. The owner was notified."),
     ).toBeVisible();
+    const jobLink = await impacted
+      .getByRole("link", { name: "inventory-agent.zip" })
+      .getAttribute("href");
+    expect(jobLink).toMatch(/^\/jobs\/[0-9a-f]{32}$/);
+    const repeated = await admin.request.post(
+      fixture.origin +
+        "/api/admin/sbom-impact/" +
+        jobLink!.split("/").at(-1) +
+        "/request-rescan",
+      {
+        headers: { Origin: fixture.origin, "X-AAG-Account": "a1-alice" },
+        data: { package: "pkg:pypi/sample", version: "1.4.2" },
+      },
+    );
+    expect(repeated.ok()).toBeTruthy();
+    expect(await repeated.json()).toMatchObject({
+      created: false,
+      notified: false,
+    });
     await owner.goto(fixture.origin + "/notifications");
-    await owner.getByText("Package rescan requested", { exact: true }).click();
+    const notice = owner.getByText("Package rescan requested", { exact: true });
+    await expect(notice).toHaveCount(1);
+    await notice.click();
     await expect(
       owner.getByRole("heading", { name: "Package rescan requests" }),
     ).toBeVisible();

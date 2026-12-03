@@ -272,7 +272,10 @@ export function PackageRescanRequests({ job }: { job: Job }) {
   const mode =
     job.source_type === "git" && snapshotCommit(job) ? "snapshot" : "latest";
   return (
-    <section className="panel" aria-labelledby="package-rescan-heading">
+    <section
+      className="panel form-panel"
+      aria-labelledby="package-rescan-heading"
+    >
       <h2 id="package-rescan-heading">
         {t("패키지 재검사 요청", "Package rescan requests")}
       </h2>
