@@ -351,3 +351,14 @@ def test_legacy_npm_case_distinguishes_names_scopes_and_owner_requests(app, clie
     }
     items = client.get("/api/scans/all/sbom-rescan-requests").json()["items"]
     assert {item["package"] for item in items} == set(names)
+
+
+def test_malformed_pypi_identifiers_leave_historical_impact_unknown(app, client, people):
+    for index, name in enumerate(
+        ("acme/example", ".leading", "trailing_", "bad%2Bname", "%E2%84%AA")
+    ):
+        purl = "pkg:pypi/" + name
+        seed(app, people, name="bad-" + str(index), packages=[PACKAGE | {"purl": purl + "@1.2"}])
+        assert client.get(URL, params=TARGET | {"package": purl}).status_code == 422
+    rows = client.get(URL, params=TARGET | {"package": "pkg:pypi/example"}).json()["items"]
+    assert {x["job_id"]: x["status"] for x in rows} == {f"bad-{i}": "unknown" for i in range(5)}

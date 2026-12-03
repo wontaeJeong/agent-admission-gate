@@ -30,9 +30,9 @@ def package_url(value):
         raise ValueError("Invalid Package URL")
     if not unquote(value, errors="strict").isprintable():
         raise ValueError("Invalid Package URL")
-    if value.split("/", 1)[0].lower() == "pkg:npm":
-        # The library lowercases npm names by default, but existing npm packages
-        # and scopes may have distinct mixed-case coordinates.
+    if value.split("/", 1)[0].lower() in {"pkg:npm", "pkg:pypi"}:
+        # Keep the decoded spelling for native name validation and case rules.
+        # The library lowercases legacy npm names and only partly normalizes PyPI.
         raw = PackageURL.from_string(value, normalize_purl=False)
         return raw._replace(
             name=unquote(raw.name),
@@ -50,6 +50,8 @@ def base_package(purl):
         return "pkg:npm/" + scope + quote(purl.name, safe="")
     name = purl.name
     if purl.type == "pypi":
+        if purl.namespace or not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?", name):
+            raise ValueError("Invalid PyPI project name")
         # PyPA project lookup collapses runs of dots, underscores and hyphens.
         name = re.sub(r"[-_.]+", "-", name).lower()
     return PackageURL(type=purl.type, namespace=purl.namespace, name=name).to_string()
