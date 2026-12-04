@@ -11,6 +11,7 @@ export async function startOidcFixture(
     boards?: boolean;
     keyReplacement?: boolean | "disabled";
     search?: boolean;
+    sbomImpact?: boolean;
     notificationTargets?: boolean;
     expirationReminders?:
       | "success"
@@ -60,6 +61,7 @@ export async function startOidcFixture(
         AAG_D3_ISSUANCE_DISABLED:
           options.keyReplacement === "disabled" ? "true" : "false",
         AAG_SEARCH_ENABLED: options.search ? "true" : "false",
+        AAG_SBOM_IMPACT_FIXTURE: options.sbomImpact ? "true" : "false",
         AAG_NOTIFICATION_TARGETS_FIXTURE: options.notificationTargets
           ? "true"
           : "false",

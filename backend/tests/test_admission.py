@@ -231,47 +231,6 @@ def test_only_previously_applied_current_exact_exception_can_support_admission(a
     assert client.get("/api/scans/" + used["id"]).json()["result"] == used["result"]
 
 
-@pytest.fixture
-def full_tools(app, monkeypatch):
-    from aag import scanners, service
-
-    settings = app.state.settings
-    settings.llm_provider, settings.llm_model = "onprem", "synthetic-model"
-    db = {"schemaVersion": "6", "valid": True, "built": "2026-01-01T00:00:00Z"}
-    pkg = {"name": "synthetic", "version": "1.2", "licenses": [{"value": "MIT"}]}
-    reports = {
-        "syft": {"artifacts": [pkg], "descriptor": {"version": "1.0"}},
-        "grype": {"matches": [], "descriptor": {"version": "1.0", "db": {"status": db}}},
-        "grant": {
-            "version": "1.0",
-            "run": {
-                "targets": [
-                    {
-                        "evaluation": {
-                            "status": "compliant",
-                            "summary": {"packages": {"total": 1}},
-                            "findings": {"packages": [{"name": "synthetic", "decision": "allow"}]},
-                        }
-                    }
-                ]
-            },
-        },
-        "osv-scanner": {"results": []},
-    }
-
-    async def command(argv, **kwargs):
-        return 0, json.dumps(reports[argv[0]]), ""
-
-    async def judge(*args):
-        return {"needs_review": False, "reason": "Synthetic result"}
-
-    monkeypatch.setattr(scanners.shutil, "which", lambda name: name)
-    monkeypatch.setattr(scanners, "command", command)
-    real_judge = service.llm.judge
-    monkeypatch.setattr(service.llm, "judge", judge)
-    return real_judge, reports
-
-
 def test_full_profile_requires_current_engine_set_and_model_result(app, client, full_tools):
     settings = app.state.settings
     pkg = full_tools[1]["syft"]["artifacts"][0]

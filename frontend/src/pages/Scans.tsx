@@ -1,3 +1,4 @@
+import { PackageRescanRequests } from "./SbomImpact";
 import { FindingException } from "./FindingExceptions";
 import { displayJob } from "./scanDisplay";
 import { RecoveryEvidence } from "./RecoveryEvidence";
@@ -307,9 +308,25 @@ export function NewScan() {
   const from = params.get("from");
   const mode = params.get("mode") || "latest";
   if (!from) return <NewScanForm key="new" />;
-  return <RerunScan key={`${from}:${mode}`} from={from} mode={mode} />;
+  const fullRescan = params.get("profile") === "full";
+  return (
+    <RerunScan
+      key={`${from}:${mode}:${fullRescan}`}
+      from={from}
+      mode={mode}
+      fullRescan={fullRescan}
+    />
+  );
 }
-function RerunScan({ from, mode }: { from: string; mode: string }) {
+function RerunScan({
+  from,
+  mode,
+  fullRescan,
+}: {
+  from: string;
+  mode: string;
+  fullRescan: boolean;
+}) {
   const load = useLoad(`/scans/${encodeURIComponent(from)}`);
   const { user } = useApp();
   const t = useText();
@@ -347,6 +364,7 @@ function RerunScan({ from, mode }: { from: string; mode: string }) {
           <NewScanForm
             origin={job}
             mode={mode as RerunMode}
+            fullRescan={fullRescan}
             writable={!load.error || load.retryable}
           />
         ))}
@@ -356,10 +374,12 @@ function RerunScan({ from, mode }: { from: string; mode: string }) {
 function NewScanForm({
   origin,
   mode = "latest",
+  fullRescan = false,
   writable = true,
 }: {
   origin?: Job;
   mode?: RerunMode;
+  fullRescan?: boolean;
   writable?: boolean;
 }) {
   const send = useAccountMutation();
@@ -374,7 +394,7 @@ function NewScanForm({
     targetId: "new",
     enabled: true,
     writable,
-    initialFields: rerunFields(origin),
+    initialFields: rerunFields(origin, fullRescan),
   });
   const { confirmLeave } = useDirtyForms();
   const type = String(draft.fields.type);
@@ -1006,6 +1026,9 @@ export function JobDetail() {
             {tab === "admission" && (
               <>
                 <DraftRecovery draft={draft} />
+                {job.sbom_rescan_requested && (
+                  <PackageRescanRequests key={job.id} job={job} />
+                )}
                 <Admission job={job} />
                 {job.origin_job_id && job.owner_id === user.id && (
                   <ScanFollowUp job={job} />

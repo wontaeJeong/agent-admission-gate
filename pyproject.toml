@@ -3,7 +3,7 @@ name = "agent-admission-gate"
 version = "0.1.0"
 description = "Evidence-based admission for agent skills and MCP packages"
 requires-python = ">=3.12"
-dependencies = ["fastapi==0.141.1", "uvicorn[standard]==0.52.1", "sqlalchemy>=2.0,<3", "alembic>=1.13,<2", "psycopg[binary]>=3.1,<4", "pydantic-settings>=2.7,<3", "httpx>=0.28,<1", "PyJWT[crypto]>=2.10,<3", "python-multipart>=0.0.20", "typer==0.27.1", "fastmcp>=3.4.2,<4", "boto3>=1.40,<2", "markdown-it-py>=3,<5", "bleach>=6,<7"]
+dependencies = ["fastapi==0.141.1", "uvicorn[standard]==0.52.1", "sqlalchemy>=2.0,<3", "alembic>=1.13,<2", "psycopg[binary]>=3.1,<4", "pydantic-settings>=2.7,<3", "httpx>=0.28,<1", "PyJWT[crypto]>=2.10,<3", "python-multipart>=0.0.20", "typer==0.27.1", "fastmcp>=3.4.2,<4", "boto3>=1.40,<2", "markdown-it-py>=3,<5", "bleach>=6,<7", "packageurl-python>=0.17,<1"]
 [project.scripts]
 aag = "aag.cli:app"
 [build-system]

@@ -6,7 +6,7 @@ The lockfiles are the authoritative dependency versions. Upstream licenses still
 | --- | --- |
 | React, Vite, Recharts, React Router, Tailwind CSS | MIT; respective package LICENSE files |
 | Lucide icons | ISC; lucide.dev/license |
-| FastAPI, SQLAlchemy, Alembic, Pydantic, Typer, FastMCP | MIT; respective upstream repositories |
+| FastAPI, SQLAlchemy, Alembic, Pydantic, Typer, FastMCP, packageurl-python | MIT; respective upstream repositories |
 | Uvicorn | BSD-3-Clause |
 | Psycopg 3 | LGPL-3.0; psycopg.org/license |
 | Boto3 | Apache-2.0 |

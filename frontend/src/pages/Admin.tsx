@@ -1,3 +1,4 @@
+import { SbomImpact } from "./SbomImpact";
 import { AdminExceptionRequests } from "./FindingExceptions";
 import { useAccountMutation } from "../accountMutations";
 import { useRef, useState, type FormEvent } from "react";
@@ -48,6 +49,7 @@ export function Admin() {
           ["users", t("사용자", "Users")],
           ["keys", t("전체 API 키", "All API keys")],
           ["audit", t("감사 로그", "Audit")],
+          ["sbom-impact", t("SBOM 영향 조회", "SBOM impact")],
           ["allowlist", t("예외 허용", "Exceptions")],
           ["actions", "Actions"],
           ["llm", "LLM"],
@@ -55,6 +57,8 @@ export function Admin() {
       />
       {tab === "keys" ? (
         <AdminKeys />
+      ) : tab === "sbom-impact" ? (
+        <SbomImpact key={user.id} />
       ) : tab === "users" ? (
         <Users />
       ) : tab === "allowlist" ? (

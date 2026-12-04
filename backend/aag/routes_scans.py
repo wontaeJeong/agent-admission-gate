@@ -20,7 +20,7 @@ from .admission import Admission, current_admission
 from .auth import Actor, actor
 from .db import audit, record
 from .job_query import failed_engine_filter, job_scope_filters, utc_window_start
-from .models import Comment, Job, Review, ReviewEvent, User
+from .models import Comment, Job, Review, ReviewEvent, SBOMRescanRequest, User
 from .notifications import emit_notification
 from .review_query import review_queue_predicates
 from .review_workflow import (
@@ -193,7 +193,17 @@ def get_scan(job_id: str, request: Request, a: Actor = Depends(actor)):
     a.scope("scan:read")
     with request.app.state.db.session() as s:
         job = owned_job(s, job_id, a)
-        payload = {**record(job), "recovery": scan_recovery(job)}
+        payload = {
+            **record(job),
+            "recovery": scan_recovery(job),
+            "sbom_rescan_requested": s.scalar(
+                select(
+                    select(SBOMRescanRequest.job_id)
+                    .where(SBOMRescanRequest.job_id == job.id)
+                    .exists()
+                )
+            ),
+        }
         if not a.key_id:
             query = select(Review).where(Review.job_id == job_id)
             if not a.staff:

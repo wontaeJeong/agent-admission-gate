@@ -215,6 +215,43 @@ with app.state.db.session.begin() as s:
         )
     )
 
+if os.environ.get("AAG_SBOM_IMPACT_FIXTURE") == "true":
+    from hashlib import sha256
+
+    from aag.sbom_impact import index_scan_sbom
+
+    def historical_sbom(purl):
+        return {
+            "coverage_complete": True,
+            "findings": [],
+            "engines": [
+                {"name": name, "status": "completed", "required": True,
+                 **({"packages": 1} if name in {"syft", "grant"} else {})}
+                for name in ("builtin", "syft", "grype", "grant", "llm")
+            ],
+            "sbom": {"packages": [{"name": "sample", "version": "1.4.2", "purl": purl,
+                                   "licenses": [{"spdxExpression": "MIT"}]}]},
+        }
+
+    with app.state.db.session.begin() as s:
+        s.get(User, "a1-bob").reviewer = False
+        for owner, source, profile, result in [
+            ("bob", "inventory-agent.zip", "full", historical_sbom("pkg:pypi/sample@1.4.2")),
+            ("alice", "legacy-import.zip", "static", {"findings": [], "engines": []}),
+            ("bob", "different-ecosystem.zip", "full", historical_sbom("pkg:npm/sample@1.4.2")),
+        ]:
+            digest = sha256(source.encode()).hexdigest()
+            job = Job(
+                id=digest[:32], owner_id="a1-" + owner, source=source,
+                source_type="upload", profile=profile, status="COMPLETED",
+                verdict="ALLOW", effective_verdict="ALLOW", content_hash=digest,
+                created_at=time.time() - 500, started_at=time.time() - 490,
+                completed_at=time.time() - 480, result=result,
+            )
+            s.add(job)
+            s.flush()
+            index_scan_sbom(s, job)
+
 if app.state.settings.search_enabled:
     from aag.search_index import index_job_findings
     from aag.models import Review

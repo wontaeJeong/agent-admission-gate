@@ -15,6 +15,7 @@ from .db import audit, record
 from .models import ExceptionRule, Job, ScanExceptionApplication, uid
 from .notifications import notify_terminal
 from .policy import builtin_scan, decide
+from .sbom_impact import index_scan_sbom
 from .scan_evidence import matches_manifest, required_engine_runs
 from .scan_recovery import TERMINAL_STATUSES, scan_recovery
 from .scanners import external
@@ -284,6 +285,7 @@ class ScanService:
                                 for rule_id in applied
                             )
                             index_job_findings(s, row)
+                            index_scan_sbom(s, row)
                             audit(
                                 s,
                                 row.owner_id,

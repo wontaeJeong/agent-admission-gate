@@ -2231,3 +2231,24 @@ tbody tr:hover {
   border-top: 1px solid var(--color-line);
   overflow-wrap: anywhere;
 }
+
+.sbom-identifier,
+.sbom-requests,
+.sbom-action {
+  overflow-wrap: anywhere;
+}
+
+.sbom-action {
+  white-space: normal;
+  min-width: 10rem;
+  max-width: 25rem;
+}
+
+.sbom-requests {
+  padding-inline-start: 1.25rem;
+}
+
+.sbom-requests small {
+  display: block;
+  color: var(--color-ink-muted);
+}
