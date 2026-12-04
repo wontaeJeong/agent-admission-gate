@@ -22,6 +22,7 @@ from .scanners import external
 from .search_index import index_job_findings
 from .sources import SourceError, clone, content_hash, extract_zip, validate_git_url
 from .submissions import prior_receipt, reserve_receipt, submission_identity
+from .zip_provenance import zip_provenance
 
 
 def owned_job(s, job_id, actor):
@@ -76,8 +77,21 @@ class ScanService:
         upload_force=False,
         upload_origin_job_id=None,
         idempotency_key=None,
+        origin_repository=None,
+        origin_commit=None,
+        ci_attestation=None,
     ):
         actor.scope("scan:write")
+        provenance = None
+        if upload is not None:
+            provenance = zip_provenance(
+                upload,
+                origin_repository,
+                origin_commit,
+                ci_attestation,
+                actor.key_id,
+                self.settings.ci_zip_trust,
+            )
         identity = None
         if idempotency_key is not None:
             identity = submission_identity(
@@ -88,6 +102,7 @@ class ScanService:
                 upload_profile,
                 upload_force,
                 upload_origin_job_id,
+                provenance,
             )
             with self.db.session() as s:
                 if existing := prior_receipt(s, actor.id, identity):
@@ -122,6 +137,7 @@ class ScanService:
                 owner_id=actor.id,
                 source=url if request else Path(filename or "upload.zip").name[:200],
                 source_type=source_type,
+                zip_provenance=provenance,
                 origin_job_id=origin_id,
                 target_commit=request.target_commit if request else None,
                 rerun_mode=request.rerun_mode if request else None,

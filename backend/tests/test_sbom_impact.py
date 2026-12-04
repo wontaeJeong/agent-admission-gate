@@ -11,7 +11,7 @@ from aag.main import create_app
 from aag.models import Audit, Job, Notification, NotificationPreference, User
 from aag.return_paths import normalize_return_to
 from conftest import login
-from sqlalchemy import create_engine, delete, func, select
+from sqlalchemy import create_engine, delete, func, insert, select
 from sqlalchemy.orm import Session
 
 URL = "/api/admin/sbom-impact"
@@ -41,25 +41,20 @@ def result(packages):
     }
 
 
-def job(id, owner, packages, **overrides):
-    return Job(
-        **(
-            {
-                "id": id,
-                "owner_id": owner,
-                "source": id + ".zip",
-                "source_type": "upload",
-                "profile": "full",
-                "status": "COMPLETED",
-                "effective_verdict": "ALLOW",
-                "verdict": "ALLOW",
-                "content_hash": "a" * 64,
-                "completed_at": time.time(),
-                "result": result(packages),
-            }
-            | overrides
-        )
-    )
+def job_fields(id, owner, packages, **overrides):
+    return {
+        "id": id,
+        "owner_id": owner,
+        "source": id + ".zip",
+        "source_type": "upload",
+        "profile": "full",
+        "status": "COMPLETED",
+        "effective_verdict": "ALLOW",
+        "verdict": "ALLOW",
+        "content_hash": "a" * 64,
+        "completed_at": time.time(),
+        "result": result(packages),
+    } | overrides
 
 
 def migrate(url, direction, rev):
@@ -78,10 +73,12 @@ def test_legacy_packages_are_backfilled_and_indexed_without_findings(dialect_dat
         with Session(engine) as s, s.begin():
             s.add(User(id="owner", name="owner", subject="local:owner"))
             s.flush()
-            s.add_all(
+            # Only columns present in this historical revision may be inserted.
+            s.execute(
+                insert(Job),
                 [
-                    job("match", "owner", [PACKAGE, PACKAGE]),
-                    job(
+                    job_fields("match", "owner", [PACKAGE, PACKAGE]),
+                    job_fields(
                         "legacy-python",
                         "owner",
                         [
@@ -89,31 +86,33 @@ def test_legacy_packages_are_backfilled_and_indexed_without_findings(dialect_dat
                             | {"purl": "pkg:pypi/Example._-Demo@1.2", "name": "Example._-Demo"}
                         ],
                     ),
-                    job("missing", "owner", [], result={}),
-                    job("static", "owner", [], profile="static"),
-                    job("without-purl", "owner", [{"name": "component", "version": "1.2"}]),
-                    job("other-ecosystem", "owner", [PACKAGE | {"purl": "pkg:pypi/component@1.2"}]),
-                    job(
+                    job_fields("missing", "owner", [], result={}),
+                    job_fields("static", "owner", [], profile="static"),
+                    job_fields("without-purl", "owner", [{"name": "component", "version": "1.2"}]),
+                    job_fields(
+                        "other-ecosystem", "owner", [PACKAGE | {"purl": "pkg:pypi/component@1.2"}]
+                    ),
+                    job_fields(
                         "other-version",
                         "owner",
                         [PACKAGE | {"purl": TARGET["package"] + "@1.20", "version": "1.20"}],
                     ),
-                    job("mismatch", "owner", [PACKAGE | {"version": "1.20"}]),
-                    job("empty", "owner", []),
-                    job("blocked", "owner", [PACKAGE], effective_verdict="BLOCK"),
-                    job(
+                    job_fields("mismatch", "owner", [PACKAGE | {"version": "1.20"}]),
+                    job_fields("empty", "owner", []),
+                    job_fields("blocked", "owner", [PACKAGE], effective_verdict="BLOCK"),
+                    job_fields(
                         "partial",
                         "owner",
                         [],
                         result={"sbom": {"packages": [PACKAGE]}, "engines": []},
                     ),
-                    job(
+                    job_fields(
                         "inconsistent",
                         "owner",
                         [],
                         result=result([PACKAGE]) | {"sbom": {"packages": []}},
                     ),
-                ]
+                ],
             )
         migrate(dialect_database, "upgrade", "head")
         from fastapi.testclient import TestClient
@@ -163,7 +162,7 @@ def seed(app, people, name="prior", owner="alice", packages=()):
     from aag.sbom_impact import index_scan_sbom
 
     with app.state.db.session.begin() as s:
-        j = job(name, people[owner]["id"], list(packages))
+        j = Job(**job_fields(name, people[owner]["id"], list(packages)))
         s.add(j)
         s.flush()
         index_scan_sbom(s, j)

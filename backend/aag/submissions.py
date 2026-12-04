@@ -9,7 +9,7 @@ from .models import ScanSubmission
 from .notifications import conflict_insert
 
 
-def submission_identity(key, request, upload, filename, profile, force, origin):
+def submission_identity(key, request, upload, filename, profile, force, origin, provenance=None):
     if request:
         fields = request.model_dump(exclude={"credential"})
         if request.credential:
@@ -18,7 +18,12 @@ def submission_identity(key, request, upload, filename, profile, force, origin):
             ).hexdigest()
         intent = ["git", fields]
     else:
-        intent = ["upload", filename, profile, force, origin, hashlib.sha256(upload).hexdigest()]
+        artifact = (
+            provenance["artifact_sha256"] if provenance else hashlib.sha256(upload).hexdigest()
+        )
+        intent = ["upload", filename, profile, force, origin, artifact]
+        if provenance and provenance["status"] != "unverified":
+            intent.append(provenance)
     return (
         hashlib.sha256(key.encode()).hexdigest(),
         hashlib.sha256(

@@ -5,9 +5,13 @@ from typing import Literal
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from .zip_provenance import KID, ZipSigner
+
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="AAG_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="AAG_", env_file=".env", extra="ignore", hide_input_in_errors=True
+    )
     expiry_reminders_enabled: bool = False
     expiry_reminders_enabled_at: str | float | None = None
     search_enabled: bool = False
@@ -34,6 +38,7 @@ class Settings(BaseSettings):
     oidc_reviewer_group_id: str = ""
     api_keys_enabled: bool = False
     cookie_secure: bool = False
+    ci_zip_trust: dict[KID, ZipSigner] = Field(default_factory=dict)
     allowed_git_hosts: list[str] = ["github.com"]
     boards_enabled: bool = False
     runner_concurrency: int = Field(default=2, ge=1, le=8)

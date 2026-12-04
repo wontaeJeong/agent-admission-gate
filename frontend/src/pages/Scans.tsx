@@ -13,6 +13,7 @@ import {
 import { ScanHistory } from "./ScanHistory";
 import { ScanFollowUp } from "./ReviewActivity";
 import { SummaryTools } from "./ScanSummary";
+import { zipOriginRows } from "./zipOrigin";
 import { rerunFields, snapshotCommit, type RerunMode } from "./scanRerun";
 import { useDraft } from "../useDraft";
 import { DraftRecovery } from "../DraftRecovery";
@@ -1247,6 +1248,10 @@ export function JobDetail() {
                   {Object.entries({
                     ID: job.id,
                     Source: job.source,
+                    ...(job.source_type === "upload" ||
+                    job.source_type === "zip"
+                      ? zipOriginRows(job.zip_provenance, t)
+                      : {}),
                     Ref: job.ref,
                     Commit: job.resolved_commit,
                     [t("대상 커밋", "Target commit")]: job.target_commit,

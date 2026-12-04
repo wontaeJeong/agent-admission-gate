@@ -114,11 +114,21 @@ async def upload_scan(
     profile: Literal["static", "full"] = Form("static"),
     force_rescan: bool = Form(False),
     origin_job_id: str | None = Form(None, min_length=1, max_length=64),
+    origin_repository: str | None = Form(None, max_length=2048),
+    origin_commit: str | None = Form(None, max_length=64),
+    ci_attestation: str | None = Form(None, max_length=8192),
     a: Actor = Depends(actor),
 ):
     a.scope("scan:write")
-    if set(await request.form()) - {"file", "profile", "force_rescan", "origin_job_id"}:
+    form = await request.form()
+    provenance_fields = {"origin_repository", "origin_commit", "ci_attestation"}
+    if set(form) - {"file", "profile", "force_rescan", "origin_job_id"} - provenance_fields:
         raise HTTPException(422, "Unsupported upload fields")
+    if any(len(form.getlist(name)) != 1 for name in form) or any(
+        not isinstance(form[name], str) or not form[name]
+        for name in provenance_fields.intersection(form)
+    ):
+        raise HTTPException(422, "Invalid or repeated upload field")
     data = await file.read(request.app.state.settings.max_upload_bytes + 1)
     if len(data) > request.app.state.settings.max_upload_bytes:
         raise HTTPException(413, "Upload exceeds size limit")
@@ -132,6 +142,9 @@ async def upload_scan(
         upload_profile=profile,
         upload_force=force_rescan,
         upload_origin_job_id=origin_job_id,
+        origin_repository=origin_repository,
+        origin_commit=origin_commit,
+        ci_attestation=ci_attestation,
     )
 
 

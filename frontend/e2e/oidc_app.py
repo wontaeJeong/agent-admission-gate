@@ -215,6 +215,14 @@ with app.state.db.session.begin() as s:
         )
     )
 
+if ci_token := os.environ.get("AAG_CI_ZIP_FIXTURE_TOKEN"):
+    from aag.auth import digest
+    from aag.models import APIKey
+    with app.state.db.session.begin() as s:
+        s.add(APIKey(id="fixture-ci-uploader", owner_id="a1-bob", name="Test CI",
+                     digest=digest(ci_token), suffix=ci_token[-4:], scopes=["scan:write"],
+                     expires_at=time.time() + 300))
+
 if os.environ.get("AAG_SBOM_IMPACT_FIXTURE") == "true":
     from hashlib import sha256
 

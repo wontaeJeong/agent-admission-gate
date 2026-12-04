@@ -117,6 +117,7 @@ class Job(Base):
     cached_from: Mapped[str | None] = mapped_column(String(64))
     origin_job_id: Mapped[str | None] = mapped_column(String(64))
     lineage_root_id: Mapped[str | None] = mapped_column(String(64))
+    zip_provenance: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     target_commit: Mapped[str | None] = mapped_column(String(64))
     rerun_mode: Mapped[str | None] = mapped_column(String(20))
     resolved_commit: Mapped[str | None] = mapped_column(String(64))
