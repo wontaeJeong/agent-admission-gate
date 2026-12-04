@@ -157,6 +157,7 @@ export type ScanRecovery = {
   failed_engines: { name: string; status: string }[];
 };
 export type Job = {
+  zip_provenance?: unknown;
   sbom_rescan_requested?: boolean;
   recovery?: ScanRecovery;
   id: string;

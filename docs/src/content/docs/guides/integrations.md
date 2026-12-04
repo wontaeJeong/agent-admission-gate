@@ -109,3 +109,7 @@ curl --silent --show-error --fail --get "$AAG_URL/api/admission" \
 | `evidence_incomplete`, `evidence_expired`, `provenance_unknown` | 검사 범위·유효기간·원본 실행 시각 또는 캐시 출처를 확인해야 합니다. |
 | `reviewer_unverified` | 승인에 의존하는 검사에서 현재 독립 검토자 자격을 확인할 수 없습니다. SSO 사용 시 연결된 계정과 검토자 그룹도 확인합니다. |
 | `exception_invalid` | 억제된 발견을 현재 유효하게 허용하는 원래 적용 규칙이 없습니다. |
+
+## 사내 CI의 ZIP 제출
+
+GitLab·GHES에서 보호된 작업이 만든 ZIP을 제출하려면 서명자 등록과 업로드 절차를 따르세요. [CI ZIP 출처 검증](../ci-zip/)

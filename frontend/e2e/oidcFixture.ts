@@ -12,6 +12,7 @@ export async function startOidcFixture(
     keyReplacement?: boolean | "disabled";
     search?: boolean;
     sbomImpact?: boolean;
+    ciZip?: { publicKey: string; apiToken: string };
     notificationTargets?: boolean;
     expirationReminders?:
       | "success"
@@ -61,6 +62,19 @@ export async function startOidcFixture(
         AAG_D3_ISSUANCE_DISABLED:
           options.keyReplacement === "disabled" ? "true" : "false",
         AAG_SEARCH_ENABLED: options.search ? "true" : "false",
+        AAG_CI_ZIP_FIXTURE_TOKEN: options.ciZip?.apiToken || "",
+        AAG_CI_ZIP_TRUST: JSON.stringify(
+          options.ciZip
+            ? {
+                "fixture-ci": {
+                  provider: "gitlab",
+                  repository: "https://gitlab.example.test/demo/agent",
+                  api_key_id: "fixture-ci-uploader",
+                  public_key: options.ciZip.publicKey,
+                },
+              }
+            : {},
+        ),
         AAG_SBOM_IMPACT_FIXTURE: options.sbomImpact ? "true" : "false",
         AAG_NOTIFICATION_TARGETS_FIXTURE: options.notificationTargets
           ? "true"
