@@ -20,7 +20,7 @@ from aag.models import (
 )
 from conftest import package, wait_job
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, inspect, select, text
+from sqlalchemy import create_engine, insert, inspect, select, text
 from sqlalchemy.orm import Session as OrmSession
 
 
@@ -300,8 +300,9 @@ def test_migration_preserves_existing_schema_without_fabricating_links(dialect_d
         with OrmSession(db) as session, session.begin():
             session.add(User(id="user", subject="local:user", name="user"))
             session.flush()
-            session.add(
-                Job(
+            # Seed the explicit historical shape of this revision.
+            session.execute(
+                insert(Job).values(
                     id="legacy",
                     owner_id="user",
                     source="old.zip",
