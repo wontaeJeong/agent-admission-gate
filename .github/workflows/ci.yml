@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-        with: {python-version: '3.12', enable-cache: true}
+        with: {version: '0.13.4', python-version: '3.12', enable-cache: true}
       - run: uv sync --frozen
       - run: uv run ruff check backend
       - run: uv run ruff format --check backend
@@ -35,13 +35,13 @@ jobs:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-${{ runner.arch }}-bun-1.4.5-${{ hashFiles('frontend/bun.lock') }}
       - uses: astral-sh/setup-uv@v6
-        with: {python-version: '3.12'}
+        with: {version: '0.13.4', python-version: '3.12'}
       - run: uv sync --frozen
       - run: bun install --frozen-lockfile
         working-directory: frontend
       - run: bun run format:check && bun run build && bun run test
         working-directory: frontend
-      - run: bun --bun playwright install --with-deps --only-shell chromium
+      - run: bun run browser:install --with-deps
         working-directory: frontend
       - name: Run browser tests and verify execution
         working-directory: frontend
