@@ -107,6 +107,8 @@ C1/C2/C3는 각각 대표 10개를 검토했고 추가 색상/크기 변형 전�
 
 M4는 반복 관찰을 합친 한 정비 항목이다. launcher VIRTUAL_ENV 불일치, Starlette/httpx deprecation, Node module registration deprecation, NO_COLOR/FORCE_COLOR 충돌, Astro 빈 i18n/missing-404는 도구/문서 경고다. MCP의 존재하지 않는 scan 부정 테스트에서 나오는 Scan not found stack은 의도한 assertion의 stderr로 실패와 구분한다. 이번 수정의 도구 오류/timeout도 [실패 교훈](lessons-learned.md)에 원인·해결·예방을 기록한다.
 
+2026-12-07 M4 후속 변경에서는 브라우저 서버가 현재 프로젝트의 uv 환경을 사용하도록 지정했고, Starlette가 지원하는 HTTPX2를 개발 의존성에 추가했다. 문서에는 한국어 번역과 유효한 HTTP 404 경로를 구성했다. 이전 Node 경고는 고정 Bun 환경에서 더 이상 재현되지 않았고, MCP 부정 응답은 테스트의 검증 대상으로 유지한다.
+
 **해결된 C1 M1:** 불명확한 수락 mutation 뒤 두 번 확인해야 했던 문제는 C2에서 해결했다. 한 번의 현재 성공 GET으로 불명확 상태를 해제하고 사유의 충돌/읽기 전용은 유지한다. C2 독립 검토와 accepted-write/lost-response 브라우저 근거가 확인했으므로 열린 Minor로 다시 분류하지 않는다.
 
 B1의 초기 메타데이터 한/영 누락은 Minor로 잘못 분류됐다가 필수 계약 위반 Important로 바로잡아 원래 수정 라운드에서 해결했다. A2/A3/B1/E1/C1/C2/C3/B2/B3/E2/D1/D2/D3 반복 경고는 M4다. 최종 I1은 다른 소비자의 새 통합 결함이며 D3의 국소 재검토가 틀렸다는 주장이 아니다.
