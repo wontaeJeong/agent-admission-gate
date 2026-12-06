@@ -8,7 +8,8 @@
     "dev": "bun --bun vite --host 0.0.0.0",
     "build": "bun --bun tsc -b && bun --bun vite build",
     "test": "bun --bun vitest run",
-    "test:e2e": "bun --bun playwright test",
+    "browser:install": "bun ./scripts/playwright.mjs install --only-shell chromium",
+    "test:e2e": "bun ./scripts/playwright.mjs test",
     "format": "bun --bun prettier --write src e2e *.ts",
     "format:check": "bun --bun prettier --check src e2e *.ts"
   },

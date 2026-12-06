@@ -11,7 +11,7 @@ FastAPI + React 기반의 독립 구현입니다. Cisco 제품이 아니며, 사
 
 ## 실행
 
-Python 3.12+, Bun 1.4.5, uv, Git이 필요합니다.
+Python 3.12+와 Git이 필요합니다. 처음에는 저장소의 `mise.toml`을 확인하고 `mise trust`를 실행합니다. 저장소 루트에서 `mise install`로 Bun과 uv의 고정 버전을 설치합니다. 셸에 mise가 활성화되어 있지 않으면 `mise exec -- make install`처럼 실행합니다.
 
 ```bash
 cp .env.example .env
@@ -68,10 +68,12 @@ docker compose up --build
 make check                  # Python lint/format, TypeScript/build, theme contrast
 uv run pytest               # API, authorization, policy, input boundaries, adapters
 cd frontend
-bun --bun playwright install --only-shell chromium
+bun run browser:install
 bun run test:e2e             # 실제 서버 + 브라우저 흐름
 cd ../docs && bun install --frozen-lockfile && bun run build  # Astro Starlight
 ```
+
+`browser:install`과 `test:e2e`는 설치된 Playwright 버전에 해당하는 브라우저 캐시를 공유합니다. 기본 경로는 `${XDG_CACHE_HOME:-~/.cache}/agent-admission-gate/playwright/<버전>`입니다. 다른 캐시를 사용할 때는 설치와 테스트 양쪽에 같은 `PLAYWRIGHT_BROWSERS_PATH`를 지정합니다.
 
 한 프로세스/한 replica로 시작합니다. 업로드·클론 데이터와 일시 인증정보는 임시 작업 공간/메모리에서만 사용하며 재시작 시 미완료 작업은 FAILED로 복구합니다. 다중 replica, durable queue, 객체 저장소 및 대규모 집계로의 전환은 [확장 계획](docs/src/content/docs/operations/deployment.md#확장-계획)에 명시되어 있습니다.
 
