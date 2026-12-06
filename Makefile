@@ -1,4 +1,4 @@
-.PHONY: install check test web run migrate
+.PHONY: install check test web run dev-api dev-web worktree-info compose-up compose-down migrate
 install:
 	uv sync --frozen
 	cd frontend && bun install --frozen-lockfile
@@ -13,6 +13,16 @@ test:
 web:
 	cd frontend && bun run build
 run:
-	uv run uvicorn aag.main:app --host 127.0.0.1 --port 8000 --no-access-log
+	python3 tools/worktree.py api
+dev-api:
+	python3 tools/worktree.py dev-api
+dev-web:
+	cd frontend && bun run dev
+worktree-info:
+	@python3 tools/worktree.py info
+compose-up:
+	python3 tools/worktree.py compose up --build -d
+compose-down:
+	python3 tools/worktree.py compose down
 migrate:
 	uv run alembic upgrade head

@@ -1,14 +1,23 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-export default defineConfig({
-  plugins: [react(), tailwindcss()],
-  server: {
-    proxy: {
-      "/api": "http://localhost:8000",
-      "/mcp": "http://localhost:8000",
-      "/sso": "http://localhost:8000",
+import { devPorts } from "./devPorts.ts";
+
+export default defineConfig(({ command }) => {
+  const config = {
+    plugins: [react(), tailwindcss()],
+    build: { chunkSizeWarningLimit: 1000 },
+  };
+  if (command !== "serve") return config;
+
+  const ports = devPorts();
+  const target = `http://127.0.0.1:${ports.api}`;
+  return {
+    ...config,
+    server: {
+      port: ports.web,
+      strictPort: true,
+      proxy: { "/api": target, "/mcp": target, "/sso": target },
     },
-  },
-  build: { chunkSizeWarningLimit: 1000 },
+  };
 });

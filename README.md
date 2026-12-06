@@ -11,17 +11,18 @@ FastAPI + React 기반의 독립 구현입니다. Cisco 제품이 아니며, 사
 
 ## 실행
 
-Python 3.12+, Bun 1.4.5, uv, Git이 필요합니다.
+Python 3.12+와 Git이 필요합니다. 처음에는 저장소의 `mise.toml`을 확인하고 `mise trust`를 실행합니다. 저장소 루트에서 `mise install`로 Bun과 uv의 고정 버전을 설치합니다. 셸에 mise가 활성화되어 있지 않으면 `mise exec -- make install`처럼 실행합니다.
 
 ```bash
 cp .env.example .env
 # .env의 AAG_BOOTSTRAP_PASSWORD를 12자 이상의 비밀번호로 설정
 uv sync --frozen
 cd frontend && bun install --frozen-lockfile && bun run build && cd ..
-uv run uvicorn aag.main:app --host 127.0.0.1 --port 8000 --no-access-log
+make worktree-info
+make run
 ```
 
-<http://localhost:8000>에서 `admin`과 설정한 비밀번호로 로그인합니다. 기존 계정의 비밀번호는 재시작으로 변경되지 않습니다. 다른 로컬 사용자는 `uv run aag create-local-user USERNAME`으로 생성합니다. SSO 운영 환경은 [배포 가이드](docs/src/content/docs/operations/deployment.md)를 따릅니다.
+출력된 `AAG_API_PORT`의 `http://localhost:<포트>`에서 `admin`과 설정한 비밀번호로 로그인합니다. 기존 계정의 비밀번호는 재시작으로 변경되지 않습니다. 다른 로컬 사용자는 `uv run aag create-local-user USERNAME`으로 생성합니다. SSO 운영 환경은 [배포 가이드](docs/src/content/docs/operations/deployment.md)를 따릅니다.
 
 API 키와 Device Code 발급은 기본 비활성입니다. 로컬 개발에 필요하면 `AAG_API_KEYS_ENABLED=true`를 명시합니다. OIDC 환경에서 키를 사용하려면 별도로 Keycloak 및 상위 디렉터리의 계정·그룹 확인 연동을 구성하고 검증해야 합니다. 이 연동을 켜기 전 대화형 세션은 기존 로컬 권한을 따르므로 상위 계정이나 그룹 변경이 즉시 반영되지 않습니다.
 
@@ -30,8 +31,12 @@ Docker Compose에는 PostgreSQL 18.1이 포함됩니다. 아래 두 환경변수
 ```bash
 export AAG_BOOTSTRAP_PASSWORD='replace-with-your-strong-password'
 export POSTGRES_PASSWORD='replace-with-a-different-strong-password'
-docker compose up --build
+make compose-up
 ```
+
+워크트리별 API·Vite·E2E·Compose 포트와 Compose 프로젝트 이름은 `make worktree-info`로 확인합니다. Compose는 `AAG_COMPOSE_PORT`로 접속하고 `make compose-down`으로 현재 체크아웃의 컨테이너를 종료합니다. 다른 Compose 명령은 `python3 tools/worktree.py compose ps`처럼 실행합니다. 기본 체크아웃은 기존 Compose 프로젝트 이름과 8000번 포트를 사용합니다. 연결된 워크트리는 포트와 볼륨이 분리됩니다.
+
+Vite 개발 시 별도 터미널에서 `make dev-api`와 `make dev-web`을 실행합니다. 포트가 이미 사용 중이면 `AAG_API_PORT`, `AAG_WEB_PORT`, `AAG_E2E_PORT`, `AAG_COMPOSE_PORT` 중 해당 값을 관련 터미널에서 동일하게 지정합니다.
 
 ## 구현 범위
 
@@ -68,10 +73,12 @@ docker compose up --build
 make check                  # Python lint/format, TypeScript/build, theme contrast
 uv run pytest               # API, authorization, policy, input boundaries, adapters
 cd frontend
-bun --bun playwright install --only-shell chromium
+bun run browser:install
 bun run test:e2e             # 실제 서버 + 브라우저 흐름
 cd ../docs && bun install --frozen-lockfile && bun run build  # Astro Starlight
 ```
+
+`browser:install`과 `test:e2e`는 설치된 Playwright 버전에 해당하는 브라우저 캐시를 공유합니다. 기본 경로는 `${XDG_CACHE_HOME:-~/.cache}/agent-admission-gate/playwright/<버전>`입니다. 다른 캐시를 사용할 때는 설치와 테스트 양쪽에 같은 `PLAYWRIGHT_BROWSERS_PATH`를 지정합니다.
 
 한 프로세스/한 replica로 시작합니다. 업로드·클론 데이터와 일시 인증정보는 임시 작업 공간/메모리에서만 사용하며 재시작 시 미완료 작업은 FAILED로 복구합니다. 다중 replica, durable queue, 객체 저장소 및 대규모 집계로의 전환은 [확장 계획](docs/src/content/docs/operations/deployment.md#확장-계획)에 명시되어 있습니다.
 
