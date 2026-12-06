@@ -847,7 +847,12 @@ export function JobDetail() {
       const latest = await api<Job>("/scans/" + id);
       if (!draft.isCurrentSubmission(submission)) return;
       requireResourceIdentity(latest);
-      if (latest.review !== null) requireResourceIdentity(latest.review);
+      if (latest.id !== id) throw new APIResponseError();
+      if (latest.review !== null) {
+        requireResourceIdentity(latest.review);
+        if (!/^[A-Za-z0-9_-]{1,64}$/.test(latest.review.id))
+          throw new APIResponseError();
+      }
       setVerifiedReview(latest.review?.id ?? null);
       setReviewUncertain(false);
       setReviewError("");

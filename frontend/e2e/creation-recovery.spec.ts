@@ -460,29 +460,35 @@ test("review recovery requires explicit null before retrying an uncommitted requ
     const now = await page.evaluate(() => Date.now());
     await page.clock.pauseAt(now + 100);
 
-    for (const malformed of [false, 0, "", { id: 0 }, { id: " " }, undefined]) {
-      await test.step(
-        "reject " + (JSON.stringify(malformed) ?? "omitted review"),
-        async () => {
-          await page.route(
-            jobURL,
-            (route) =>
-              route.fulfill({ json: { ...current, review: malformed } }),
-            { times: 1 },
-          );
-          await check.click();
-          await expect(page.getByRole("alert")).toContainText(
-            "Response could not be read",
-          );
-          await expect(check).toBeEnabled();
-          await expect(submit).toBeDisabled();
-          await expect(reason).toHaveValue(input);
-          await expect(
-            page.getByRole("link", { name: "View verified review" }),
-          ).toHaveCount(0);
-          expect(posts).toBe(1);
-        },
-      );
+    const malformedResponses = {
+      "different scan": { id: "unrelated-scan", review: null },
+      "route-unsafe review ID": { review: { id: "../other" } },
+      "false review": { review: false },
+      "zero review": { review: 0 },
+      "empty review": { review: "" },
+      "numeric review ID": { review: { id: 0 } },
+      "blank review ID": { review: { id: " " } },
+      "omitted review": { review: undefined },
+    };
+    for (const [label, fields] of Object.entries(malformedResponses)) {
+      await test.step("reject " + label, async () => {
+        await page.route(
+          jobURL,
+          (route) => route.fulfill({ json: { ...current, ...fields } }),
+          { times: 1 },
+        );
+        await check.click();
+        await expect(page.getByRole("alert")).toContainText(
+          "Response could not be read",
+        );
+        await expect(check).toBeEnabled();
+        await expect(submit).toBeDisabled();
+        await expect(reason).toHaveValue(input);
+        await expect(
+          page.getByRole("link", { name: "View verified review" }),
+        ).toHaveCount(0);
+        expect(posts).toBe(1);
+      });
     }
     const draftKey =
       "aag-draft:" + JSON.stringify(["a1-alice", "review_request", job.id]);
