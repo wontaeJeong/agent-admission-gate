@@ -2,7 +2,7 @@
 title: 실행 가이드
 ---
 
-Python 3.12+, Bun 1.4.5, Git과 uv를 설치하세요.
+Python 3.12+와 Git을 준비하고 저장소 루트에서 `mise install`로 고정 버전의 Bun과 uv를 설치하세요. mise를 활성화한 셸에서 실행하거나 명령 앞에 `mise exec --`를 붙이세요.
 
 ```bash
 cp .env.example .env
