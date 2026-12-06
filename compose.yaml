@@ -1,12 +1,13 @@
+name: ${AAG_COMPOSE_PROJECT:?Use make compose-up or make compose-down}
 services:
   gate:
     build:
       context: .
       target: runtime
-    ports: ["127.0.0.1:8000:8000"]
+    ports: ["127.0.0.1:${AAG_COMPOSE_PORT:?Set the checkout port}:8000"]
     environment:
       AAG_ENVIRONMENT: development
-      AAG_PUBLIC_URL: http://localhost:8000
+      AAG_PUBLIC_URL: http://localhost:${AAG_COMPOSE_PORT}
       AAG_DATABASE_URL: postgresql+psycopg://aag:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db/aag
       AAG_BOOTSTRAP_PASSWORD: ${AAG_BOOTSTRAP_PASSWORD:?Set a strong AAG_BOOTSTRAP_PASSWORD}
       AAG_BOARDS_ENABLED: ${AAG_BOARDS_ENABLED:-false}
