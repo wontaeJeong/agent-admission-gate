@@ -143,6 +143,15 @@ export function ScanHistory({ job }: { job: Job }) {
                   </button>
                   <ListLink
                     resource="jobs"
+                    state={{
+                      scanHistory: {
+                        accountId: user.id,
+                        sourceId: job.id,
+                        currentId: selected[1].id,
+                        baselineId: selected[0].id,
+                        filters: query.toString(),
+                      },
+                    }}
                     to={
                       "/jobs/" +
                       selected[1].id +

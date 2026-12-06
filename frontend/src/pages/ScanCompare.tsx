@@ -1,6 +1,6 @@
 import { EngineVersionText } from "../EngineVersionText";
 import { useEffect, useRef, useState } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { useLocation, useParams, useSearchParams } from "react-router-dom";
 import {
   type ComparisonDTO,
   type ComparisonClassification,
@@ -10,7 +10,8 @@ import {
 } from "../api";
 import { Empty, PageTitle, Pagination, State, useLoad } from "../components";
 import { ListBackLink, ListLink } from "../SavedViews";
-import { useText } from "../context";
+import { useApp, useText } from "../context";
+import { scanHistoryReturn } from "./scanHistoryReturn";
 
 export function ScanCompare() {
   const { id } = useParams(),
@@ -60,6 +61,11 @@ function Pair({
 }) {
   const t = useText(),
     [confirmed, setConfirmed] = useState(false);
+  const { state } = useLocation();
+  const { user } = useApp();
+  const historyReturn =
+    scanHistoryReturn(state?.scanHistory, user.id, currentId, baselineId) ??
+    `/jobs/${currentId}?tab=history`;
   const load = useLoad<ComparisonDTO>(
     "/scans/" +
       encodeURIComponent(currentId) +
@@ -113,7 +119,7 @@ function Pair({
           </button>
         </div>
       )}
-      <ListLink resource="jobs" to={"/jobs/" + currentId + "?tab=history"}>
+      <ListLink resource="jobs" to={historyReturn}>
         {t("대상 이력으로", "Back to source history")}
       </ListLink>
     </>

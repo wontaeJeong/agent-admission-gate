@@ -100,11 +100,12 @@ async function mocks(page: Page) {
     }),
   );
 }
-async function capture(page: Page, name: string) {
+async function capture(page: Page, name: string, group = "convenience-b2") {
   if (process.env.AAG_CAPTURE_EVIDENCE !== "1") return;
   const dir = resolve(
     import.meta.dirname,
-    "../../docs/engineering/screenshots/convenience-b2",
+    "../../docs/engineering/screenshots",
+    group,
   );
   mkdirSync(dir, { recursive: true });
   await page.locator("main").focus();
@@ -362,4 +363,58 @@ test("history filters survive SSO return without unknown queries", async ({
   await expect(
     page.getByRole("heading", { name: "Source scan history", exact: true }),
   ).toBeVisible();
+});
+
+test("comparison returns to the originating scan history and its active filters", async ({
+  page,
+}) => {
+  await login(page);
+  await mocks(page);
+  await page.route("**/api/scans/current/history?*", (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const page = Number(query.get("page"));
+    return route.fulfill({
+      json: {
+        items: page === 2 ? [row("old"), row("third", 3)] : [row("current", 2)],
+        total: 4,
+        page,
+        page_size: 2,
+      },
+    });
+  });
+  // Neither comparison input is the scan whose history the user opened.
+  await page.route("**/api/scans/third/compare?*", (route) =>
+    route.fulfill({ status: 409, json: { detail: "Scans must finish first" } }),
+  );
+  const history =
+    "/jobs/current?tab=history&profile=static&status=COMPLETED&page=2&page_size=2";
+  await page.goto(provider.origin + history);
+  await page
+    .getByRole("checkbox", { name: "Select scan old", exact: true })
+    .check();
+  await page
+    .getByRole("checkbox", { name: "Select scan third", exact: true })
+    .check();
+  await page
+    .getByRole("link", { name: "Open selected scans", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/jobs\/third\/compare\?baseline=old$/);
+  const back = page.getByRole("link", { name: "Back to source history" });
+  await expect(back).toHaveAttribute("href", history);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await back.click();
+  await expect(page).toHaveURL(provider.origin + history);
+  await expect(
+    page.getByRole("heading", { name: "Source scan history" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "third", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByLabel("History profile", { exact: true })).toHaveValue(
+    "static",
+  );
+  await expect(
+    page.getByLabel("History execution status", { exact: true }),
+  ).toHaveValue("COMPLETED");
+  await capture(page, "history-comparison-return-mobile", "scan-followups");
 });

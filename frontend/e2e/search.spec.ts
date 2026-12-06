@@ -18,7 +18,7 @@ async function open(page: Page, query = "q=CVE-2026&type=findings") {
     page.getByRole("heading", { name: /Search|검색/ }),
   ).toBeVisible();
 }
-async function capture(page: Page, name: string) {
+async function capture(page: Page, name: string, group = "convenience-e2") {
   if (process.env.AAG_CAPTURE_EVIDENCE !== "1") return;
   await page.evaluate(async () => {
     await document.fonts.ready;
@@ -27,7 +27,8 @@ async function capture(page: Page, name: string) {
   });
   const directory = resolve(
     import.meta.dirname,
-    "../../docs/engineering/screenshots/convenience-e2",
+    "../../docs/engineering/screenshots",
+    group,
   );
   mkdirSync(directory, { recursive: true });
   await page.screenshot({
@@ -180,4 +181,29 @@ test("current denied scope and flag-off entry", async ({
     await disabledContext.close();
     await disabled.stop();
   }
+});
+
+test("summary returns to the originating finding search", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("aag-lang", "en"));
+  await open(page, "q=second&type=findings&scope=personal");
+  const searchUrl = page.url();
+  await page.getByRole("link", { name: "CVE-2026-1234 second" }).click();
+  await page.getByText("Detail tools", { exact: true }).click();
+  await page.getByRole("link", { name: "Read summary", exact: true }).click();
+  await expect(
+    page.getByRole("link", { name: "Back to scan", exact: true }),
+  ).toBeVisible();
+  const back = page
+    .locator("main")
+    .getByRole("link", { name: "Back to search results", exact: true });
+  await expect(back).toHaveAttribute(
+    "href",
+    new URL(searchUrl).pathname + new URL(searchUrl).search,
+  );
+  await capture(page, "summary-return", "scan-followups");
+  await back.click();
+  await expect(page).toHaveURL(searchUrl);
+  await expect(
+    page.getByRole("link", { name: "CVE-2026-1234 second" }),
+  ).toBeVisible();
 });

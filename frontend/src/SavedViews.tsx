@@ -49,10 +49,12 @@ export function ListLink({
   to,
   children,
   className,
+  state,
 }: {
   resource: ListResource;
   to: string;
   children: ReactNode;
+  state?: Record<string, unknown>;
   className?: string;
 }) {
   const { user } = useApp(),
@@ -84,7 +86,10 @@ export function ListLink({
         );
         if (context)
           rememberList(user.id, resource, context.list_url, context.scroll_y);
-        navigate(to, { state: { list: context } });
+        const inherited =
+          validListState(location.state?.list, user.id, resource) ||
+          validListState(location.state?.list, user.id, "search");
+        navigate(to, { state: { ...state, list: context || inherited } });
       }}
     >
       {children}
@@ -95,10 +100,12 @@ export function ListBackLink({
   resource,
   children,
   className,
+  searchLabel,
 }: {
   resource: ListResource;
   children: ReactNode;
   className?: string;
+  searchLabel?: string;
 }) {
   const { user } = useApp(),
     location = useLocation();
@@ -112,7 +119,7 @@ export function ListBackLink({
       to={context?.list_url || "/" + resource}
       state={{ restoreList: context }}
     >
-      {children}
+      {context?.resource === "search" ? searchLabel || children : children}
     </Link>
   );
 }
