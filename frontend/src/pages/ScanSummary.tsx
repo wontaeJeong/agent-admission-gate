@@ -126,7 +126,12 @@ export function ScanSummary() {
         <ListLink resource="jobs" to={`/jobs/${id}`}>
           {t("검사로 돌아가기", "Back to scan")}
         </ListLink>
-        <ListBackLink resource="jobs">{t("작업 목록", "Scans")}</ListBackLink>
+        <ListBackLink
+          resource="jobs"
+          searchLabel={t("검색 결과로", "Back to search results")}
+        >
+          {t("작업 목록", "Scans")}
+        </ListBackLink>
       </div>
       <State
         {...load}

@@ -11,6 +11,7 @@ import {
   useNavigate,
   useNavigationType,
   useSearchParams,
+  type SetURLSearchParams,
 } from "react-router-dom";
 import { api, APIError } from "./api";
 import { useAccountMutation } from "./accountMutations";
@@ -44,15 +45,40 @@ export type SavedView = {
   invalid_reason: string | null;
 };
 
+function detailListState(
+  value: unknown,
+  accountId: string,
+  resource: ListResource,
+) {
+  return (
+    validListState(value, accountId, resource) ||
+    validListState(value, accountId, "search")
+  );
+}
+
+export function useDetailSearchParams(resource: ListResource) {
+  const { user } = useApp();
+  const { state } = useLocation();
+  const [params, setParams] = useSearchParams();
+  const setDetailParams: SetURLSearchParams = (next, options) =>
+    setParams(next, {
+      ...options,
+      state: { list: detailListState(state?.list, user.id, resource) },
+    });
+  return [params, setDetailParams] as const;
+}
+
 export function ListLink({
   resource,
   to,
   children,
   className,
+  state,
 }: {
   resource: ListResource;
   to: string;
   children: ReactNode;
+  state?: Record<string, unknown>;
   className?: string;
 }) {
   const { user } = useApp(),
@@ -84,7 +110,12 @@ export function ListLink({
         );
         if (context)
           rememberList(user.id, resource, context.list_url, context.scroll_y);
-        navigate(to, { state: { list: context } });
+        const inherited = detailListState(
+          location.state?.list,
+          user.id,
+          resource,
+        );
+        navigate(to, { state: { ...state, list: context || inherited } });
       }}
     >
       {children}
@@ -95,16 +126,17 @@ export function ListBackLink({
   resource,
   children,
   className,
+  searchLabel,
 }: {
   resource: ListResource;
   children: ReactNode;
   className?: string;
+  searchLabel?: string;
 }) {
   const { user } = useApp(),
     location = useLocation();
   const context =
-    validListState(location.state?.list, user.id, resource) ||
-    validListState(location.state?.list, user.id, "search") ||
+    detailListState(location.state?.list, user.id, resource) ||
     restoreList(user.id, resource);
   return (
     <Link
@@ -112,7 +144,7 @@ export function ListBackLink({
       to={context?.list_url || "/" + resource}
       state={{ restoreList: context }}
     >
-      {children}
+      {context?.resource === "search" ? searchLabel || children : children}
     </Link>
   );
 }

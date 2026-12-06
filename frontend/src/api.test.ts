@@ -1,10 +1,26 @@
-import { afterEach, expect, it, vi } from "vitest";
-import { api } from "./api";
+import { afterEach, expect, expectTypeOf, it, vi } from "vitest";
+import { api, type ComparisonFinding } from "./api";
 import { sessionCoordinator } from "./session";
 
 afterEach(() => {
   vi.unstubAllGlobals();
   sessionCoordinator.setAccount(null);
+});
+
+it("models stored comparison finding fields as nullable JSON primitives", () => {
+  expectTypeOf<ComparisonFinding>().toEqualTypeOf<
+    Record<
+      | "fingerprint"
+      | "engine"
+      | "rule"
+      | "severity"
+      | "title"
+      | "path"
+      | "line"
+      | "suppressed",
+      string | number | boolean | null
+    >
+  >();
 });
 
 it.each(["", '{"id":'])(

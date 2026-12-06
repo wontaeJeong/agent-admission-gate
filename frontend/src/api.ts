@@ -210,8 +210,9 @@ export type ReviewWorkflowState =
   | "changes_requested"
   | "closed";
 
-export type ComparisonFinding = Pick<
-  Finding,
+// Stored comparison evidence projects each field independently.
+type StoredFindingValue = string | number | boolean | null;
+export type ComparisonFinding = Record<
   | "fingerprint"
   | "engine"
   | "rule"
@@ -219,7 +220,8 @@ export type ComparisonFinding = Pick<
   | "title"
   | "path"
   | "line"
-  | "suppressed"
+  | "suppressed",
+  StoredFindingValue
 >;
 export type ComparisonClassification =
   | "persisting"

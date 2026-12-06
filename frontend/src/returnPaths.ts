@@ -108,7 +108,7 @@ export function normalizeReturnTo(value: string | null | undefined): string {
   }
 }
 
-function historyFilter(key: string, value: string): boolean {
+export function historyFilter(key: string, value: string): boolean {
   if (key === "ref") return value.length <= 200;
   if (key === "profile") return ["static", "full"].includes(value);
   if (key === "status")

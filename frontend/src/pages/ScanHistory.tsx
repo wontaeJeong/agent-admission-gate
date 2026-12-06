@@ -1,9 +1,8 @@
 import { useState } from "react";
 import { workflowLabel } from "./ReviewActivity";
-import { useSearchParams } from "react-router-dom";
 import { type Job, timestamp } from "../api";
 import { Badge, Empty, Pagination, State, useLoad } from "../components";
-import { ListLink } from "../SavedViews";
+import { ListLink, useDetailSearchParams } from "../SavedViews";
 import { useApp, useText } from "../context";
 
 type HistoryItem = Pick<
@@ -36,7 +35,7 @@ const filterKeys = ["ref", "profile", "status", "page", "page_size"];
 export function ScanHistory({ job }: { job: Job }) {
   const t = useText(),
     { user } = useApp(),
-    [params, setParams] = useSearchParams();
+    [params, setParams] = useDetailSearchParams("jobs");
   const query = new URLSearchParams();
   for (const key of filterKeys)
     if (params.has(key)) query.set(key, params.get(key)!);
@@ -143,6 +142,15 @@ export function ScanHistory({ job }: { job: Job }) {
                   </button>
                   <ListLink
                     resource="jobs"
+                    state={{
+                      scanHistory: {
+                        accountId: user.id,
+                        sourceId: job.id,
+                        currentId: selected[1].id,
+                        baselineId: selected[0].id,
+                        filters: query.toString(),
+                      },
+                    }}
                     to={
                       "/jobs/" +
                       selected[1].id +

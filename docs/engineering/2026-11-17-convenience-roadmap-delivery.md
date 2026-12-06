@@ -103,6 +103,8 @@ C1/C2/C3는 각각 대표 10개를 검토했고 추가 색상/크기 변형 전�
 | M5 · 통합 탐색 | search → detail → summary에서 list context, history → compare 복귀에서 history query가 사라질 수 있다. 기본 jobs fallback/브라우저 Back은 가능하다. | 같은 계정의 검증된 상속 context와 별도 허용 history return URL, 중첩 탐색 회귀. 임의 URL allowlist 확장 금지. |
 | M6 · 최종 I1/R1 | 검토 상태 확인 GET의 review가 false/0/빈 문자열이면 유효한 null처럼 확인 완료로 처리될 수 있다. 사용자가 직접 누르는 재시도만 열리며 서버의 기존 검토 검사·job_id unique·경합 409와 프런트 409 입력 보존으로 중복 생성·초안 삭제·자동 POST는 없다. | literal null 또는 유효한 검토 ID만 허용하고 falsy primitive 회귀를 추가. 서버 중복 차단 계약이 바뀌면 우선 재평가. |
 
+2026-12-07 후속 변경에서 M1의 브라우저 수명 주기 회귀, M2의 구조화 비교 사유, M3의 비교 투영 타입, M5의 목록·이력 복귀와 M6의 검토 확인 계약을 반영했다. 적용 파일과 검증 범위는 [후속 구현 계획](../superpowers/plans/2026-12-07-scan-workflow-followups.md), 검증 시 발견한 원인은 [실패 교훈](lessons-learned.md)에 기록했다.
+
 M4는 반복 관찰을 합친 한 정비 항목이다. launcher VIRTUAL_ENV 불일치, Starlette/httpx deprecation, Node module registration deprecation, NO_COLOR/FORCE_COLOR 충돌, Astro 빈 i18n/missing-404는 도구/문서 경고다. MCP의 존재하지 않는 scan 부정 테스트에서 나오는 Scan not found stack은 의도한 assertion의 stderr로 실패와 구분한다. 이번 수정의 도구 오류/timeout도 [실패 교훈](lessons-learned.md)에 원인·해결·예방을 기록한다.
 
 **해결된 C1 M1:** 불명확한 수락 mutation 뒤 두 번 확인해야 했던 문제는 C2에서 해결했다. 한 번의 현재 성공 GET으로 불명확 상태를 해제하고 사유의 충돌/읽기 전용은 유지한다. C2 독립 검토와 accepted-write/lost-response 브라우저 근거가 확인했으므로 열린 Minor로 다시 분류하지 않는다.

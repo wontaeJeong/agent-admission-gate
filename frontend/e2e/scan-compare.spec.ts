@@ -240,6 +240,87 @@ test("unlinked ZIP confirmation is explicit and warning persists", async ({
   ).toContainText("Source identity is unconfirmed");
   await capture(page, "unlinked-warning-desktop-dark");
 });
+for (const [description, detail] of [
+  ["different Git repositories", "Scan repository differs"],
+  [
+    "another structured rejection",
+    { code: "owner_mismatch", message: "Scan owner differs" },
+  ],
+] as const) {
+  test(`comparison rejects ${description} without offering ZIP confirmation`, async ({
+    page,
+  }) => {
+    await login(page);
+    await page.route("**/api/scans/current/compare?*", (route) =>
+      route.fulfill({ status: 422, json: { detail } }),
+    );
+    await open(page);
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(
+      page.getByRole("button", {
+        name: "Compare unlinked ZIP uploads",
+        exact: true,
+      }),
+    ).toHaveCount(0);
+    await expect(page.getByRole("alert")).not.toContainText("Unlinked ZIP");
+    await expect(page.getByRole("table")).toHaveCount(0);
+    if (description === "different Git repositories") {
+      await capture(page, "comparison-rejected-desktop-dark");
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.evaluate(
+        () => (document.documentElement.dataset.theme = "light"),
+      );
+      await capture(page, "comparison-rejected-mobile-light");
+    }
+  });
+}
+test("legacy finding primitives render as text and unknown states remain unreported", async ({
+  page,
+}) => {
+  await login(page);
+  await page.route("**/api/scans/current/compare?*", (route) =>
+    route.fulfill({
+      json: {
+        ...evidence(),
+        summary: {
+          persisting: 0,
+          moved_candidate: 0,
+          new: 0,
+          not_observed: 0,
+          unmatched: 1,
+        },
+        items: [
+          {
+            classification: "unmatched",
+            baseline_finding: {
+              fingerprint: null,
+              engine: 7,
+              rule: false,
+              severity: "__proto__",
+              title: "Synthetic legacy finding",
+              path: null,
+              line: 0,
+              suppressed: "false",
+            },
+            current_finding: null,
+            change_flags: [],
+            confidence: "unmatched",
+          },
+        ],
+      },
+    }),
+  );
+  await open(page);
+  const row = page
+    .getByRole("table", { name: "Finding comparison" })
+    .getByRole("row", { name: /Synthetic legacy finding/ });
+  const baseline = row.getByRole("cell").nth(1);
+  await expect(baseline).toContainText("7 · false");
+  await expect(baseline).toContainText("—:0");
+  await expect(baseline).toContainText("Unreported · Suppression unreported");
+  await expect(row.getByRole("cell").nth(2)).toHaveText("—");
+  await capture(page, "comparison-legacy-desktop-dark");
+});
 test("empty and failed comparisons do not create remediation counts", async ({
   page,
 }) => {

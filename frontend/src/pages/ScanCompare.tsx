@@ -1,6 +1,6 @@
 import { EngineVersionText } from "../EngineVersionText";
 import { useEffect, useRef, useState } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { useLocation, useParams, useSearchParams } from "react-router-dom";
 import {
   type ComparisonDTO,
   type ComparisonClassification,
@@ -10,7 +10,8 @@ import {
 } from "../api";
 import { Empty, PageTitle, Pagination, State, useLoad } from "../components";
 import { ListBackLink, ListLink } from "../SavedViews";
-import { useText } from "../context";
+import { useApp, useText } from "../context";
+import { scanHistoryReturn } from "./scanHistoryReturn";
 
 export function ScanCompare() {
   const { id } = useParams(),
@@ -60,6 +61,11 @@ function Pair({
 }) {
   const t = useText(),
     [confirmed, setConfirmed] = useState(false);
+  const { state } = useLocation();
+  const { user } = useApp();
+  const historyReturn =
+    scanHistoryReturn(state?.scanHistory, user.id, currentId, baselineId) ??
+    `/jobs/${currentId}?tab=history`;
   const load = useLoad<ComparisonDTO>(
     "/scans/" +
       encodeURIComponent(currentId) +
@@ -67,6 +73,8 @@ function Pair({
       encodeURIComponent(baselineId) +
       (confirmed ? "&allow_unlinked=true" : ""),
   );
+  const requiresUnlinkedConfirmation =
+    load.errorStatus === 422 && load.errorCode === "unlinked_zip";
   const error = load.error
     ? load.errorStatus === 404 || load.errorStatus === 403
       ? t(
@@ -78,22 +86,27 @@ function Pair({
             "두 검사 모두 완료된 뒤 비교할 수 있습니다.",
             "Both scans must finish before comparison.",
           )
-        : load.errorStatus === 422
+        : requiresUnlinkedConfirmation
           ? t(
-              "검사 소유자·대상·연결 조건을 확인하세요. 연결되지 않은 ZIP만 별도 확인 후 비교할 수 있습니다.",
-              "Check scan ownership, source and linkage. Unlinked ZIP uploads require separate confirmation.",
+              "연결되지 않은 ZIP을 비교하려면 확인이 필요합니다.",
+              "Unlinked ZIP uploads require confirmation before comparison.",
             )
-          : t(
-              "비교 결과를 불러오지 못했습니다.",
-              "Comparison could not be loaded",
-            )
+          : load.errorStatus === 422
+            ? t(
+                "두 검사를 비교할 수 없습니다. 검사 소유자와 대상을 확인하세요.",
+                "These scans cannot be compared. Check their ownership and source.",
+              )
+            : t(
+                "비교 결과를 불러오지 못했습니다.",
+                "Comparison could not be loaded",
+              )
     : "";
   return (
     <>
       <State {...load} error={error}>
         {load.data && <Comparison data={load.data} />}
       </State>
-      {load.errorStatus === 422 && !confirmed && (
+      {requiresUnlinkedConfirmation && !confirmed && (
         <div className="notice">
           <p>
             {t(
@@ -106,7 +119,7 @@ function Pair({
           </button>
         </div>
       )}
-      <ListLink resource="jobs" to={"/jobs/" + currentId + "?tab=history"}>
+      <ListLink resource="jobs" to={historyReturn}>
         {t("대상 이력으로", "Back to source history")}
       </ListLink>
     </>
@@ -576,24 +589,26 @@ function verdict(value: string | null, t: ReturnType<typeof useText>) {
 function Finding({ value }: { value: ComparisonFinding | null }) {
   const t = useText();
   if (!value) return <>—</>;
+  const severityLabels: Record<string, string> = {
+    critical: t("치명적", "Critical"),
+    high: t("높음", "High"),
+    medium: t("중간", "Medium"),
+    low: t("낮음", "Low"),
+    info: t("정보", "Informational"),
+  };
   const severity =
-    (
-      {
-        critical: t("치명적", "Critical"),
-        high: t("높음", "High"),
-        medium: t("중간", "Medium"),
-        low: t("낮음", "Low"),
-        info: t("정보", "Informational"),
-      } as Record<string, string>
-    )[value.severity] || t("미보고", "Unreported");
+    typeof value.severity === "string" &&
+    Object.hasOwn(severityLabels, value.severity)
+      ? severityLabels[value.severity]
+      : t("미보고", "Unreported");
   return (
     <>
-      {value.title}
+      {findingText(value.title)}
       <small>
-        {value.engine} · {value.rule}
+        {findingText(value.engine)} · {findingText(value.rule)}
       </small>
       <small>
-        {value.path || "—"}:{value.line ?? "—"}
+        {findingText(value.path)}:{findingText(value.line)}
       </small>
       <small>
         {severity} ·{" "}
@@ -605,4 +620,8 @@ function Finding({ value }: { value: ComparisonFinding | null }) {
       </small>
     </>
   );
+}
+
+function findingText(value: ComparisonFinding[keyof ComparisonFinding]) {
+  return value === null || value === "" ? "—" : String(value);
 }
