@@ -504,27 +504,60 @@ test("successful submission clears only that form and keeps the other dirty draf
     fields: { reason: "Decision still in progress" },
   });
 });
-test("visibilitychange synchronously flushes the latest keystroke before debounce", async ({
+test("draft lifecycle flushes preserve the timestamp until the next edit", async ({
   page,
 }) => {
   await fixture(page);
   await page.goto("/new");
   await page.clock.install({ time: new Date("2026-11-17T00:00:00Z") });
   await page.clock.pauseAt(new Date("2026-11-17T00:01:00Z"));
-  await page
-    .getByLabel("Repository URL", { exact: true })
-    .fill("https://example.test/visibility");
+
+  const url = page.getByLabel("Repository URL", { exact: true });
+  const draftKey = 'aag-draft:["reviewer","scan_new","new"]';
+  const saved = () =>
+    page.evaluate(
+      (key) => JSON.parse(sessionStorage.getItem(key) ?? "null"),
+      draftKey,
+    );
+  const firstEdit = new Date("2026-11-17T00:01:00Z");
+  await url.fill("https://example.test/first-edit");
+  expect(await saved()).toBeNull();
+
+  await page.clock.setSystemTime(new Date("2026-11-17T00:02:00Z"));
   await page.evaluate(() =>
     document.dispatchEvent(new Event("visibilitychange")),
   );
-  expect(
-    await page.evaluate(
-      () =>
-        Object.entries(sessionStorage)
-          .filter(([key]) => key.startsWith("aag-draft:"))
-          .map(([, raw]) => JSON.parse(raw))[0]?.fields.url,
-    ),
-  ).toBe("https://example.test/visibility");
+  const firstDraft = await saved();
+  expect(firstDraft).toMatchObject({
+    fields: { url: "https://example.test/first-edit" },
+    saved_at: firstEdit.valueOf(),
+  });
+
+  await page.clock.setSystemTime(new Date("2026-11-17T00:03:00Z"));
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("pagehide"));
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(await saved()).toEqual(firstDraft);
+
+  const secondEdit = new Date("2026-11-17T00:04:00Z");
+  await page.clock.setSystemTime(secondEdit);
+  await url.fill("https://example.test/second-edit");
+  expect(await saved()).toEqual(firstDraft);
+
+  await page.clock.setSystemTime(new Date("2026-11-17T00:05:00Z"));
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+  const secondDraft = await saved();
+  expect(secondDraft).toMatchObject({
+    fields: { url: "https://example.test/second-edit" },
+    saved_at: secondEdit.valueOf(),
+  });
+
+  await page.clock.setSystemTime(new Date("2026-11-17T00:06:00Z"));
+  await leave(page, true);
+  await expect(page).toHaveURL(/\/jobs$/);
+  await expect(url).toHaveCount(0);
+  expect(await saved()).toEqual(secondDraft);
 });
 
 test("board editor close uses the shared warning and revision changes require explicit re-edit", async ({

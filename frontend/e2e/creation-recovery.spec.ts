@@ -420,3 +420,158 @@ for (const consumer of [
     );
   }
 }
+
+test("review recovery requires explicit null before retrying an uncommitted request", async ({
+  browser,
+}) => {
+  const fixture = await startOidcFixture({ reviewWorkflow: true });
+  const { page, context } = await login(browser, fixture.origin);
+  try {
+    const job = await upload(page, fixture.origin);
+    const jobURL = fixture.origin + "/api/scans/" + job.id;
+    const current = await (await page.request.get(jobURL)).json();
+    let posts = 0;
+    await page.route(jobURL + "/review", (route) => {
+      posts++;
+      return posts === 1
+        ? route.fulfill({ status: 503, json: { detail: "Synthetic outage" } })
+        : route.continue();
+    });
+
+    await page.clock.install();
+    await page.goto(fixture.origin + "/jobs/" + job.id);
+    const reason = page.getByLabel("Reason", { exact: true });
+    const input = "Synthetic reason retained after an uncertain request";
+    const submit = page.getByRole("button", {
+      name: "Request review",
+      exact: true,
+    });
+    const check = page.getByRole("button", {
+      name: "Check latest review",
+      exact: true,
+    });
+    await reason.fill(input);
+    await expect(
+      page.getByText("Saved in this tab", { exact: false }),
+    ).toBeVisible();
+    await submit.click();
+    await expect(check).toBeEnabled();
+    // Freeze automatic polling so each intercepted read belongs to the explicit check.
+    const now = await page.evaluate(() => Date.now());
+    await page.clock.pauseAt(now + 100);
+
+    for (const malformed of [false, 0, "", { id: 0 }, { id: " " }, undefined]) {
+      await test.step(
+        "reject " + (JSON.stringify(malformed) ?? "omitted review"),
+        async () => {
+          await page.route(
+            jobURL,
+            (route) =>
+              route.fulfill({ json: { ...current, review: malformed } }),
+            { times: 1 },
+          );
+          await check.click();
+          await expect(page.getByRole("alert")).toContainText(
+            "Response could not be read",
+          );
+          await expect(check).toBeEnabled();
+          await expect(submit).toBeDisabled();
+          await expect(reason).toHaveValue(input);
+          await expect(
+            page.getByRole("link", { name: "View verified review" }),
+          ).toHaveCount(0);
+          expect(posts).toBe(1);
+        },
+      );
+    }
+    const draftKey =
+      "aag-draft:" + JSON.stringify(["a1-alice", "review_request", job.id]);
+    expect(
+      await page.evaluate(
+        (key) => JSON.parse(sessionStorage.getItem(key) ?? "null"),
+        draftKey,
+      ),
+    ).toMatchObject({
+      fields: { reason: input },
+    });
+    await capture(page, "review-malformed-check-desktop-dark");
+    await capture(page, "review-malformed-check-mobile-light", true, true);
+
+    await check.click();
+    await expect(check).toHaveCount(0);
+    await expect(submit).toBeEnabled();
+    await expect(reason).toHaveValue(input);
+    expect(posts).toBe(1);
+
+    await submit.click();
+    await expect(page).toHaveURL(/\/reviews\/[^/]+$/);
+    expect(posts).toBe(2);
+    expect(
+      await page.evaluate((key) => sessionStorage.getItem(key), draftKey),
+    ).toBeNull();
+  } finally {
+    try {
+      await context.close();
+    } finally {
+      await fixture.stop();
+    }
+  }
+});
+
+test("a verified review blocks retry while the scan still shows no review", async ({
+  browser,
+}) => {
+  const fixture = await startOidcFixture({ reviewWorkflow: true });
+  const { page, context } = await login(browser, fixture.origin);
+  try {
+    const job = await upload(page, fixture.origin);
+    const jobURL = fixture.origin + "/api/scans/" + job.id;
+    const current = await (await page.request.get(jobURL)).json();
+    let createdId = "";
+    let posts = 0;
+    // Keep the polled snapshot stale, including the post-verification refresh.
+    await page.route(jobURL, (route) => route.fulfill({ json: current }));
+    await page.route(jobURL + "/review", async (route) => {
+      posts++;
+      const response = await route.fetch();
+      expect(response.status()).toBe(201);
+      createdId = (await response.json()).id;
+      await route.fulfill({ response, body: "" });
+    });
+
+    await page.clock.install();
+    await page.goto(fixture.origin + "/jobs/" + job.id);
+    const reason = page.getByLabel("Reason", { exact: true });
+    const input = "Synthetic reason for a committed request";
+    const submit = page.getByRole("button", {
+      name: "Request review",
+      exact: true,
+    });
+    const check = page.getByRole("button", {
+      name: "Check latest review",
+      exact: true,
+    });
+    await reason.fill(input);
+    await submit.click();
+    await expect(check).toBeEnabled();
+    const now = await page.evaluate(() => Date.now());
+    await page.clock.pauseAt(now + 100);
+    await page.route(jobURL, (route) => route.continue(), { times: 1 });
+    await check.click();
+    const verified = page.getByRole("link", {
+      name: "View verified review",
+      exact: true,
+    });
+    await expect(verified).toHaveAttribute("href", "/reviews/" + createdId);
+    await expect(submit).toBeDisabled();
+    await expect(reason).toHaveValue(input);
+    expect(posts).toBe(1);
+    await capture(page, "review-verified-stale-desktop-dark");
+  } finally {
+    try {
+      await context.close();
+    } finally {
+      await fixture.stop();
+    }
+  }
+});

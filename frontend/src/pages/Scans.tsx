@@ -837,6 +837,8 @@ export function JobDetail() {
   const reviewReceipt = useRef<ReturnType<typeof draft.beginSubmission> | null>(
     null,
   );
+  const reviewRetryBlocked =
+    reviewUncertain || verifiedReview !== null || job?.review !== null;
   async function checkReview() {
     const submission = reviewReceipt.current;
     if (!submission || checkingReview) return;
@@ -845,8 +847,7 @@ export function JobDetail() {
       const latest = await api<Job>("/scans/" + id);
       if (!draft.isCurrentSubmission(submission)) return;
       requireResourceIdentity(latest);
-      if (latest.review === undefined) throw new APIResponseError();
-      if (latest.review) requireResourceIdentity(latest.review);
+      if (latest.review !== null) requireResourceIdentity(latest.review);
       setVerifiedReview(latest.review?.id ?? null);
       setReviewUncertain(false);
       setReviewError("");
@@ -860,13 +861,7 @@ export function JobDetail() {
   }
   async function requestReview(e: FormEvent) {
     e.preventDefault();
-    if (
-      reviewPending.current ||
-      draft.locked ||
-      reviewUncertain ||
-      job?.review !== null
-    )
-      return;
+    if (reviewPending.current || draft.locked || reviewRetryBlocked) return;
     reviewPending.current = true;
     const submission = draft.beginSubmission();
     reviewReceipt.current = submission;
@@ -1124,9 +1119,7 @@ export function JobDetail() {
                             />
                           </label>
                           <button
-                            disabled={
-                              busy || reviewUncertain || job.review !== null
-                            }
+                            disabled={busy || reviewRetryBlocked}
                             className="primary"
                           >
                             {t("검토 요청", "Request review")}
