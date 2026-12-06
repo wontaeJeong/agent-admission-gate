@@ -3,9 +3,11 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import { AlertCircle, Check, Copy, LoaderCircle } from "lucide-react";
-import { api, requestRecovery } from "./api";
+import { APIError, api, requestRecovery } from "./api";
 import { Link } from "react-router-dom";
 import { useText } from "./context";
+
+const noLoadError = { status: null, code: null, retryable: false };
 
 export function useLoad<T = any>(
   path: string,
@@ -15,10 +17,11 @@ export function useLoad<T = any>(
 ) {
   const [attempt, setAttempt] = useState(0);
   const dataPath = useRef(path);
-  const [recovery, setRecovery] = useState({
-    status: null as number | null,
-    retryable: false,
-  });
+  const [recovery, setRecovery] = useState<{
+    status: number | null;
+    code: string | null;
+    retryable: boolean;
+  }>(noLoadError);
   const [snapshot, setSnapshot] = useState<{ path: string; value: T } | null>(
       null,
     ),
@@ -38,13 +41,16 @@ export function useLoad<T = any>(
         if (live) {
           setSnapshot({ path, value });
           setError("");
-          setRecovery({ status: null, retryable: false });
+          setRecovery(noLoadError);
         }
       } catch (e) {
         if (live && !(e instanceof DOMException && e.name === "AbortError")) {
           setError((e as Error).message);
           const policy = requestRecovery(e, "GET");
-          setRecovery(policy);
+          setRecovery({
+            ...policy,
+            code: e instanceof APIError ? (e.code ?? null) : null,
+          });
           // Cached authorization is usable through transient reads only. A
           // denied/unknown response must not reappear while a retry is pending.
           if (!policy.retryable) setSnapshot(null);
@@ -62,7 +68,7 @@ export function useLoad<T = any>(
       dataPath.current = path;
     }
     setError("");
-    setRecovery({ status: null, retryable: false });
+    setRecovery(noLoadError);
     void run();
     return () => {
       live = false;
@@ -78,6 +84,7 @@ export function useLoad<T = any>(
     error: currentRequest ? error : "",
     loading: !currentRequest || loading,
     errorStatus: currentRequest ? recovery.status : null,
+    errorCode: currentRequest ? recovery.code : null,
     retryable: currentRequest && recovery.retryable,
     retry: () => setAttempt((value) => value + 1),
   };
