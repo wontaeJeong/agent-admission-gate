@@ -188,6 +188,10 @@ test("summary returns to the originating finding search", async ({ page }) => {
   await open(page, "q=second&type=findings&scope=personal");
   const searchUrl = page.url();
   await page.getByRole("link", { name: "CVE-2026-1234 second" }).click();
+  await page.getByLabel("Severity", { exact: true }).selectOption("high");
+  await expect(page).toHaveURL(/severity=high/);
+  await page.getByRole("tab", { name: "Admission", exact: true }).click();
+  await expect(page).toHaveURL(/tab=admission/);
   await page.getByText("Detail tools", { exact: true }).click();
   await page.getByRole("link", { name: "Read summary", exact: true }).click();
   await expect(

@@ -23,7 +23,7 @@ export function scanHistoryReturn(
     typeof state.sourceId !== "string" ||
     !/^[A-Za-z0-9_-]{1,64}$/.test(state.sourceId) ||
     typeof state.filters !== "string" ||
-    state.filters.length > 1800
+    state.filters.length > 2048
   )
     return null;
 
@@ -37,5 +37,6 @@ export function scanHistoryReturn(
       return null;
     query.append(key, val);
   }
-  return `/jobs/${state.sourceId}?${query}`;
+  const url = `/jobs/${state.sourceId}?${query}`;
+  return url.length <= 2048 ? url : null;
 }

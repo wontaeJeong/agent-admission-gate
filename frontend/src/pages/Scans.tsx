@@ -24,6 +24,7 @@ import {
   ListLink,
   ListBackLink,
   useListContext,
+  useDetailSearchParams,
 } from "../SavedViews";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
@@ -804,7 +805,7 @@ function NewScanForm({
 export function JobDetail() {
   const send = useAccountMutation();
   const { id } = useParams(),
-    [params, setParams] = useSearchParams(),
+    [params, setParams] = useDetailSearchParams("jobs"),
     [refresh, setRefresh] = useState(0),
     [error, setError] = useState(""),
     [reviewError, setReviewError] = useState(""),
@@ -1414,7 +1415,7 @@ export function Findings({
   findings: Finding[];
   urlSelection?: boolean;
 }) {
-  const [routeParams, setRouteParams] = useSearchParams();
+  const [routeParams, setRouteParams] = useDetailSearchParams("jobs");
   const [localParams, setLocalParams] = useState(new URLSearchParams());
   const params = urlSelection ? routeParams : localParams;
   const t = useText();

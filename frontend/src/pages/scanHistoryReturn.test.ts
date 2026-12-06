@@ -18,6 +18,14 @@ describe("comparison history return", () => {
     expect(scanHistoryReturn(state, "alice", "baseline", "current")).toBeNull();
   });
 
+  it("preserves a maximum-length Korean ref within the navigation URL limit", () => {
+    const ref = "가".repeat(200);
+    const filters = new URLSearchParams({ ref, page: "1" }).toString();
+    expect(
+      scanHistoryReturn({ ...state, filters }, "alice", "current", "baseline"),
+    ).toBe("/jobs/anchor?tab=history&" + filters);
+  });
+
   it("rejects path injection, unknown and duplicate query parameters", () => {
     for (const value of [
       { ...state, sourceId: "../outside" },

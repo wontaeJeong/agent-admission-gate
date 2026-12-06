@@ -11,6 +11,7 @@ import {
   useNavigate,
   useNavigationType,
   useSearchParams,
+  type SetURLSearchParams,
 } from "react-router-dom";
 import { api, APIError } from "./api";
 import { useAccountMutation } from "./accountMutations";
@@ -43,6 +44,29 @@ export type SavedView = {
   usable: boolean;
   invalid_reason: string | null;
 };
+
+function detailListState(
+  value: unknown,
+  accountId: string,
+  resource: ListResource,
+) {
+  return (
+    validListState(value, accountId, resource) ||
+    validListState(value, accountId, "search")
+  );
+}
+
+export function useDetailSearchParams(resource: ListResource) {
+  const { user } = useApp();
+  const { state } = useLocation();
+  const [params, setParams] = useSearchParams();
+  const setDetailParams: SetURLSearchParams = (next, options) =>
+    setParams(next, {
+      ...options,
+      state: { list: detailListState(state?.list, user.id, resource) },
+    });
+  return [params, setDetailParams] as const;
+}
 
 export function ListLink({
   resource,
@@ -86,9 +110,11 @@ export function ListLink({
         );
         if (context)
           rememberList(user.id, resource, context.list_url, context.scroll_y);
-        const inherited =
-          validListState(location.state?.list, user.id, resource) ||
-          validListState(location.state?.list, user.id, "search");
+        const inherited = detailListState(
+          location.state?.list,
+          user.id,
+          resource,
+        );
         navigate(to, { state: { ...state, list: context || inherited } });
       }}
     >
@@ -110,8 +136,7 @@ export function ListBackLink({
   const { user } = useApp(),
     location = useLocation();
   const context =
-    validListState(location.state?.list, user.id, resource) ||
-    validListState(location.state?.list, user.id, "search") ||
+    detailListState(location.state?.list, user.id, resource) ||
     restoreList(user.id, resource);
   return (
     <Link
